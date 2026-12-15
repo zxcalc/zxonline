@@ -382,17 +382,6 @@ button.zx-text-button:disabled:hover {
 }
 
 /* Spider fusion backwards. Keep the actions within the editor frame. */
-button.zx-split-start {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 40px;
-  width: 86px;
-}
-
 .zx-split {
   position: fixed;
   inset: 0;
@@ -465,26 +454,32 @@ button.zx-split-start {
 }
 
 .zx-split-context { filter: saturate(0.6) contrast(0.68) brightness(1.24); }
-.zx-split-half, .zx-split-handle, .zx-split-wire {
+.zx-split-half, .zx-split-wire {
   cursor: pointer;
   outline: none;
 }
 
-.zx-split-wire, .zx-split-handle { cursor: grab; }
+.zx-split-wire { cursor: grab; }
+@media (pointer: coarse) {
+  .zx-split-handle { r: 22px; }
+}
+.zx-split-wire .zx-wire-halo { stroke: #777b7d; opacity: 0.26; }
 .zx-split-picture.grabbing * { cursor: grabbing; }
 .zx-split-half > circle { opacity: 0; }
 .zx-split-half.target > circle, .zx-split-half:focus-visible > circle { opacity: 0.26; }
-.zx-split-handle:focus-visible circle + circle { fill: #a4eed5; }
-.zx-split-half:focus-visible, .zx-split-handle:focus-visible { outline: 2px dotted #211f1e; }
+.zx-split-wire:focus-visible .zx-wire-halo { stroke: #08755c; opacity: 0.44; }
+.zx-split-half:focus-visible { outline: 2px dotted #211f1e; }
 
 @media (hover: hover) {
   .zx-split-half:hover > circle { opacity: 0.16; }
-  .zx-split-handle:hover circle + circle { fill: #a4eed5; }
-  .zx-split-wire:hover path:first-child { opacity: 0.07 !important; }
+  .zx-split-wire:hover .zx-wire-halo { stroke: #444849; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .zx-split.motion .zx-split-ink { animation: zx-split-in 230ms ease-out; }
+  .zx-split.motion .zx-split-picture:not(.grabbing) .zx-split-wire:not(:focus-visible) .zx-wire-halo {
+    animation: zx-wire-pulse 1.75s ease-in-out infinite;
+  }
   .zx-split.motion .zx-split-half > g {
     transform-box: fill-box;
     transform-origin: center;
@@ -492,7 +487,11 @@ button.zx-split-start {
   }
   .zx-split.motion .zx-split-half:active > g { scale: 0.91; }
   .zx-split.motion .zx-split-half > circle { transition: opacity 120ms; }
-  .zx-split.motion .zx-split-picture:not(.grabbing) .zx-split-wire path { transition: d 230ms ease; }
+}
+
+@keyframes zx-wire-pulse {
+  0%, 100% { opacity: 0.14; }
+  50% { opacity: 0.36; }
 }
 
 @keyframes zx-split-in {

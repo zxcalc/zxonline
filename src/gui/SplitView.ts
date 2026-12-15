@@ -2,13 +2,35 @@ import { Coord, EdgeData } from "../lib/Data";
 import Graph from "../lib/Graph";
 import { Split, splitGraph } from "../lib/Rewrites";
 import SceneCoords from "../lib/SceneCoords";
-import { wireLanes } from "../lib/WireShape";
+import { WireCurve, wireLanes } from "../lib/WireShape";
 
 // A local drawing centred on the spider. Size the targets in pixels even
 // when the rest of the exercise has been shrunk to fit a phone.
 export const splitScene = new SceneCoords().setLeft(0).setUp(0).setZoom(-1);
 const unit = splitScene.scale;
 const dist = (a: Coord, b: Coord) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// Lean the end by the spider towards its partner. The two halves sit
+// opposite each other about the origin. Move the controls on either side
+// of the first bend together, keeping the curve smooth and its grip fixed.
+export function swayWire(curve: WireCurve, atSource: boolean, radius: number, beat: number): WireCurve {
+  if (curve.length < 10) return curve;
+  const at = (i: number) => atSource ? i : curve.length - 1 - i;
+  const body = curve[at(0)], bend = curve[at(3)];
+  const reach = dist(body, bend);
+  if (!reach) return curve;
+  const nx = (body.y-bend.y)/reach, ny = (bend.x-body.x)/reach;
+  const toward = -(nx*body.x + ny*body.y);
+  // A wire pointing straight out can still rock gently from side to side.
+  const wave = .26 - .74*Math.cos(beat);
+  const arc = Math.min(radius*.24, reach*.22) * wave * (toward < 0 ? -1 : 1);
+  const result = curve.slice();
+  for (let i=1; i<=4; ++i) {
+    const offset = i === 1 ? arc : arc*.7;
+    result[at(i)] = curve[at(i)].shift(nx*offset,ny*offset);
+  }
+  return result;
+}
 
 export function splitView(g: Graph, s: Split, width: number, height: number) {
   const c = g.node(s.node)!.coord;

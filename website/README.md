@@ -69,7 +69,7 @@ exactly as before.
 
 Read the white wedge anticlockwise from the right. A quarter turn fills the upper-right quadrant and a half turn fills the top half. A full turn leaves a blank spider. Fusion adds the turns. Splitting lets you transfer a quarter turn at a time while keeping the total fixed.
 
-Drag one of the eight wedges onto a spider in Playground. For other turns, enter a fraction or decimal and drag the custom wedge. A selected spider also accepts a tap on a wedge or Enter in the field. Escape discards an edit. Learn only permits changes through the rules of the exercise.
+Drag a wedge onto a spider in Playground to add its turn. Dragging two quarter turns gives a half turn. A full turn wraps back to zero. For other turns, enter a fraction or decimal and drag the custom wedge as many times as you like. To set a turn directly, select a spider and tap a wedge or press Enter in the field. Tap the blank wedge to clear the turn. Escape discards an edit. Learn only permits changes through the rules of the exercise.
 
 ## Playground
 
@@ -94,7 +94,7 @@ The allowed rules are named under the diagram, and the one just used lights up.
 | Double-tap a spider | Colour change, Identity (removing it) |
 | Double-tap a wire | Add a green or red identity or two boxes. Near a pin, a new spider replaces the dot and keeps the arc. |
 | Draw a line across doubled wires | Leg chop, for every doubled pair the line crosses |
-| Tap a spider and choose **Split** | Tap a wire to switch spiders, or drag it onto a spider. Tap either spider to give it a quarter turn from the other. **Split** applies the preview in one move. **Cancel** or Escape leaves the diagram alone. |
+| Shake a spider, or select it and press **S** | Tap a wire to switch spiders, or drag it onto a spider. Tap either spider to give it a quarter turn from the other. **Split** applies the preview in one move. Tap anywhere else, press Escape or choose **Cancel** to leave the diagram alone. Movable wires have a grey outline and sway towards the other spider. Reduced motion keeps the outline steady. |
 | Draw a line through a Z and an X spider | Leg chop backwards |
 | Draw a loop around spiders | Square popping, reverse Bialgebra or reverse Copy. The same crossing check applies. |
 | Drag a wire and hold it still | Let go when the pushpin appears. It fades, leaving the bend in place. Hover over the wire to see its pins as dots. |

@@ -1,8 +1,9 @@
-import { useContext } from "preact/hooks";
+import { useContext, useLayoutEffect, useState } from "preact/hooks";
 import { NodeData, ZXNodeType } from "../lib/Data";
 import SceneCoords from "../lib/SceneCoords";
 import { INK, ZXNodeStyles } from "../lib/ZXStyles";
 import { blobPath, fusionPath, phaseInk, phaseName, phasePath } from "../../website/spider-ink.js";
+import { fusionTurns } from "../../website/spider-motion.js";
 import { NodeLook } from "../lib/Rewrites";
 import ConfigContext from "./ConfigContext";
 
@@ -14,6 +15,7 @@ interface NodeProps {
   fusing?: boolean;
   // set while a rewrite is being shown: the node may be part-grown or changing colour
   look?: NodeLook;
+  addition?: { from: number; amount: number };
   // boundaries are drawn as a small dot when diagrams are being built, and not at all in a lesson
   hideBoundary?: boolean;
   // a box on a wire is turned to lie along it: the wire's direction there, in radians (y up)
@@ -34,7 +36,28 @@ export function FusionBridge({ a, b, looks, sceneCoords }: {
   return path ? <path class="zx-fusion-bridge" fill={style.fill} d={path} style={{ pointerEvents: "none" }} /> : null;
 }
 
-const Node = ({ data, idPrefix = "", selected, highlight, fusing, look, hideBoundary, angle, sceneCoords }: NodeProps) => {
+// Repeated pointer moves over the same spider and the final drop all
+// share one sweep. Only the drawing interpolates, never the stored turn.
+function AddedTurn({ radius, from, amount, to }: {
+  radius: number; from: number; amount: number; to: number;
+}) {
+  const [turns, setTurns] = useState(from);
+  useLayoutEffect(() => {
+    const start = performance.now();
+    let frame: number;
+    const draw = (now: number) => {
+      const t = (now-start)/370;
+      setTurns(fusionTurns(from,amount,to,t));
+      if (t < 1) frame = requestAnimationFrame(draw);
+    };
+    draw(start);
+    return () => cancelAnimationFrame(frame);
+  }, [from,amount,to]);
+  const path = phasePath(radius,turns);
+  return path ? <path class="zx-phase" d={path} fill={phaseInk} pointer-events="none"/> : null;
+}
+
+const Node = ({ data, idPrefix = "", selected, highlight, fusing, look, addition, hideBoundary, angle, sceneCoords }: NodeProps) => {
   const config = useContext(ConfigContext);
   const coord = sceneCoords.coordToScreen(data.coord);
   const r = sceneCoords.scale * 0.2;
@@ -103,7 +126,9 @@ const Node = ({ data, idPrefix = "", selected, highlight, fusing, look, hideBoun
       <g transform={`scale(${scale})`}>
         {shapeFor(data.type)}
         {look?.other !== undefined && shapeFor(look.other, look.otherOpacity ?? 0)}
-        {wedge && <path class="zx-phase" d={wedge} fill={phaseInk} opacity={look?.phaseOpacity ?? 1} pointer-events="none" />}
+        {addition && config.getConfigBool("enableAnimations") && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? <AddedTurn radius={nodeR} from={addition.from} amount={addition.amount} to={turns} />
+          : wedge && <path class="zx-phase" d={wedge} fill={phaseInk} opacity={look?.phaseOpacity ?? 1} pointer-events="none" />}
       </g>
       {/* a wire is being drawn from or to here */}
       {highlight && (

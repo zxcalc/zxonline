@@ -9,17 +9,22 @@ import * as art from '../lesson-diagrams.js';
 import { phasePath } from '../spider-ink.js';
 import { celebrationPose } from '../celebration.js';
 
-test('the standing spiders dance on planted lower wires, with an upright box on a spring', () => {
+test('the standing spiders alternate steps and wave, with an upright box on a spring', () => {
   const poses = Array.from({length:64},(_,i) => celebrationPose(i/20));
   for (const {left,right,box,wire} of poses) {
     for (const {wires,y} of [left,right]) {
-      const tips = wires.split('M ').slice(1).map(path => Number(path.trim().split(' ').at(-1)));
-      assert.equal(tips.length,4);
-      assert.ok(tips[0]<y-40 && tips[1]<y-40);
-      assert.deepEqual(tips.slice(2),[211,211]);
+      const tips = wires.split('M ').slice(1).map(path => path.trim().split(' ').slice(-2).map(Number));
+      assert.equal(tips.length,8);
+      const feet = tips.slice(2).map(([,foot]) => foot);
+      assert.ok(tips.slice(0,2).every(([,hand]) => hand < y-19));
+      assert.ok(feet.every(foot => foot > y+30 && foot <= 212));
+      assert.ok(feet.includes(212), 'one foot is on the ground');
+      assert.ok(feet[0] < feet[1] && feet[1] < feet[2] && feet[3] > feet[4] && feet[4] > feet[5]);
+      for (const i of [1,3,4,5,6,7]) assert.ok(tips[i][0]-tips[i-1][0]>19);
     }
     assert.match(box,/^translate\(280 [\d.]+\)$/);
-    assert.match(wire,/^M 280 74 .* 280 211$/s);
+    assert.ok(wire.startsWith('M '+box.slice(10,-1)+' V '));
+    assert.ok(wire.endsWith('280 211'));
   }
   assert.ok(new Set(poses.map(p => p.box)).size > 20);
   assert.ok(new Set(poses.map(p => p.left.y)).size > 10);

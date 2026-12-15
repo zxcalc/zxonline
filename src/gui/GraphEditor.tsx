@@ -7,7 +7,7 @@ import SceneCoords from "../lib/SceneCoords";
 import Node, { FusionBridge } from "./Node";
 import { blobPath } from "../../website/spider-ink.js";
 import Edge from "./Edge";
-import SplitEditor, { SplitButton } from "./SplitEditor";
+import SplitEditor from "./SplitEditor";
 import { Coord, EdgeData, ZXNodeType } from "../lib/Data";
 import { drawWire, placeStamp, Placement } from "../lib/Playground";
 import type { PaletteHandler } from "./StylePanel";
@@ -153,6 +153,7 @@ const GraphEditor = ({
   const pen = useRef<{ path: Coord[]; source?: number }>();
   const [drawing, setDrawing] = useState<Graph>();
   const [placement, setPlacement] = useState<Placement>();
+  const [phasePlacement, setPhasePlacement] = useState<Placement>();
   const [pin, setPin] = useState<{ edge: number; index: number; dropped?: EdgeData } | undefined>();
   const dropTug = () => {
     window.clearTimeout(tug.current?.timer);
@@ -196,8 +197,6 @@ const GraphEditor = ({
     menu.style.left = Math.max(view.scrollLeft + half, Math.min(x, view.scrollLeft + view.clientWidth - half)) + "px";
   }, [choice, sceneCoords]);
 
-  // A tap offers the split close to the selected spider.
-  const [offer, setOffer] = useState<number>();
   const [draft, setDraft] = useState<{ split: Split; of: Graph }>();
   const split = draft?.of === graph ? draft.split : undefined;
   // Undo and Start again can happen during a gesture, menu or animation.
@@ -206,18 +205,30 @@ const GraphEditor = ({
     if (restores) {
       playing.current = false;
       setFrame(undefined);
-      setOffer(undefined);
       setChoice(undefined);
       setDraft(undefined);
+      setPhasePlacement(undefined);
       clearGesture();
     }
     return () => cancelAnimationFrame(animation.current);
   }, [restores]);
-  const beginSplit = (s: Split) => {
-    setOffer(undefined);
-    lastTap.current = undefined;
+  const beginSplit = (before: Graph, node: number) => {
+    // A shake only requests the preview. Use the original wire bends and
+    // position, even if the last swing was over another spider.
+    clearGesture();
+    if (graph !== before) updateGraph(before, false);
     updateSelection(new Set(), new Set());
-    setDraft({ split: s, of: graph });
+    setDraft({ split: startSplit(before, node), of: before });
+  };
+
+  const startShake = (event: PointerEvent) => {
+    shakeDetector.current.reset();
+    shakeDetector.current.sample(event.clientX, event.clientY, event.timeStamp);
+  };
+  const shaken = (event: PointerEvent) => {
+    const samples = event.getCoalescedEvents?.();
+    return (samples?.length ? samples : [event]).some(point =>
+      shakeDetector.current.sample(point.clientX, point.clientY, point.timeStamp));
   };
 
   // On small screens a finger can cover a whole spider. Use the nearest
@@ -459,9 +470,9 @@ const GraphEditor = ({
         const r = 52*Math.sqrt(k);
         preview = at(x+r*Math.cos(k*2.4),y+r*Math.sin(k*2.4));
       }
-      setOffer(undefined);
       setChoice(undefined);
       setPlacement(action === "preview" ? preview : undefined);
+      setPhasePlacement(preview?.addition ? preview : undefined);
       if (!preview) return false;
       if (action !== "preview") {
         clearGesture();
@@ -534,6 +545,7 @@ const GraphEditor = ({
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     setPin(undefined);
+    setPhasePlacement(undefined);
     event.preventDefault();
     if (!enabled || playing.current) {
       clickedEdge.current = undefined;
@@ -550,7 +562,6 @@ const GraphEditor = ({
       return;
     }
 
-    setOffer(undefined);
     const CTRL = window.navigator.platform.includes("Mac") ? "Meta" : "Control";
     const multiSelect = event.getModifierState(CTRL) || event.getModifierState("Shift");
     const p = mousePositionToCoord(event);
@@ -578,6 +589,7 @@ const GraphEditor = ({
             updateSelection(sel, selectedEdges);
           }
         } else {
+          startShake(event);
           updateUIState({ prevGraph: graph, draggingNodes: true, mouseMoved: false });
           if (!selectedNodes.has(clickedNode)) {
             updateSelection(new Set([clickedNode]), new Set());
@@ -603,8 +615,7 @@ const GraphEditor = ({
           const grab = grabWire(graph, edge, p1, radius);
           clickedEdgePoint.current = grab.rest !== graph ? [edge, grab.index] : undefined;
           tug.current = { grab, base: graph, path: [p1] };
-          shakeDetector.current.reset();
-          shakeDetector.current.sample(event.clientX, event.clientY, event.timeStamp);
+          startShake(event);
         }
       } else if (!freeEdit || !multiSelect) {
         // An empty-space stroke cuts or loops on either board. Hold
@@ -699,10 +710,7 @@ const GraphEditor = ({
         }, PIN_HOLD_MS);
       }
       // Only an intentional back-and-forth shake releases every pin on this wire.
-      const samples = t.base.hasPoints(edge) ? event.getCoalescedEvents?.() : undefined;
-      if (t.base.hasPoints(edge) && (samples?.length ? samples : [event]).some(
-        point => shakeDetector.current.sample(point.clientX, point.clientY, point.timeStamp)
-      )) {
+      if (t.base.hasPoints(edge) && shaken(event)) {
         const m = yankMove(t.held, edge)!;
         dropTug();
         clickedEdge.current = undefined;
@@ -734,6 +742,13 @@ const GraphEditor = ({
           },
         });
       } else if (uiState.draggingNodes && uiState.prevGraph !== undefined) {
+        if (rules.has("fusion") && selectedNodes.size === 1) {
+          const [node] = selectedNodes;
+          if (uiState.prevGraph.isSpider(node) && shaken(event)) {
+            beginSplit(uiState.prevGraph, node);
+            return;
+          }
+        }
         const c1 = sceneCoords.coordFromScreen(uiState.mouseDownPos);
         const c2 = sceneCoords.coordFromScreen(p);
         let dx = c2.x - c1.x, dy = c2.y - c1.y;
@@ -835,7 +850,6 @@ const GraphEditor = ({
     const p = mousePositionToCoord(event);
     const p1 = sceneCoords.coordFromScreen(p);
     const clickedNode = nodeAt(p1, event.pointerType);
-    // Tapping a different spider moves the Split button to that spider.
     const target = clickedNode !== undefined ? `node-${clickedNode}` : `wire-${clickedEdge.current}`;
     const tap = tool === "select" && !uiState.mouseMoved && (clickedNode !== undefined || clickedEdge.current !== undefined);
     const doubleTap = tap && lastTap.current?.target === target && event.timeStamp - lastTap.current.time < 400;
@@ -904,7 +918,6 @@ const GraphEditor = ({
           // if multiple nodes are selected and I've clicked one of them without dragging, select only that node
           if (clickedNode !== undefined) {
             updateSelection(new Set([clickedNode]), new Set());
-            if (rules.has("fusion") && graph.isSpider(clickedNode)) setOffer(clickedNode);
           }
         } else if (pendingDrop.current !== undefined) {
           const { target, choices: drops } = pendingDrop.current;
@@ -1258,13 +1271,22 @@ const GraphEditor = ({
       return;
     }
     if (event.key === "Escape") {
-      setOffer(undefined);
       setChoice(undefined);
       setTool("select");
     }
     if (event.key.toLowerCase() === "p" && palette && !event.ctrlKey && !event.metaKey && !event.repeat && !pen.current) {
       event.preventDefault();
       setTool(tool === "pen" ? "select" : "pen");
+    }
+    if (event.key.toLowerCase() === "s" && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !event.repeat && !uiState.mouseDownPos && !playing.current && !choice && !split &&
+        tool === "select" && rules.has("fusion") && selectedNodes.size === 1) {
+      const [node] = selectedNodes;
+      if (graph.isSpider(node)) {
+        event.preventDefault();
+        beginSplit(graph, node);
+      }
+      return;
     }
     if (event.key === "i") {
       handleCommand("zxonline.gui.removeIdentity");
@@ -1359,6 +1381,7 @@ const GraphEditor = ({
           cursor: dragging ? "grabbing" : tool === "pen" ? `url("${penIcon}") 3 27, crosshair` : "default",
         }}
         tabindex={0}
+        aria-description={rules.has("fusion") ? "Shake a spider to split it, or select it and press S." : undefined}
         onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -1432,6 +1455,8 @@ const GraphEditor = ({
               key={data.id}
               data={data}
               look={frame?.nodes.get(data.id)}
+              addition={phasePlacement?.graph === shown && phasePlacement.node === data.id
+                ? phasePlacement.addition : undefined}
               hideBoundary={!freeEdit}
               angle={(t => (t ? Math.atan2(t.direction.y, t.direction.x) : undefined))(tangents.get(data.id))}
               selected={!frame && !placement && selectedNodes.has(data.id)}
@@ -1492,11 +1517,6 @@ const GraphEditor = ({
           />
         </g>
       </svg>
-      {offer !== undefined && selectedNodes.has(offer) && graph.isSpider(offer) &&
-        tool === "select" && !choice && !frame && board.current && (
-        <SplitButton graph={graph} node={offer} view={board.current} scene={sceneCoords}
-          onStart={() => beginSplit(startSplit(graph, offer))} />
-      )}
       {split && (
         <SplitEditor graph={graph} initial={split} hideBoundary={!freeEdit}
           onClose={() => setDraft(undefined)}

@@ -97,13 +97,14 @@ const Edge = ({
       <g onPointerDown={onPointerDown} style={{ cursor: draggable ? "grab" : undefined }}>
         {/* highlight halo (selection drives this via the highlighted prop); also widens the area that can be grabbed */}
         <path
+          class="zx-wire-halo"
           d={d}
           stroke={INK}
           stroke-width={Math.max(strokeWidth * 8, 18)}
           stroke-linecap="round"
           fill="none"
+          opacity={selected ? 0.14 : highlighted ? 0.07 : 0}
           style={{
-            opacity: selected ? 0.14 : highlighted ? 0.07 : 0,
             transition: config.getConfigBool("enableAnimations")
               ? "opacity 0.2s ease-out"
               : "none",

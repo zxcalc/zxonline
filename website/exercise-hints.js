@@ -63,12 +63,12 @@ export const legChopHint = {
   steps: [
     {
       back: 'Back to the square',
-      text: 'There’s our square! But two spiders are a leg short. Try splitting each of those spiders, leaving both wires on the same half.',
+      text: 'There’s our square! But two spiders are a leg short. Shake each of those spiders to split it. Leave both wires on the same half.',
       examples: [example(...square)],
     },
     {
       back: 'Back to the first split',
-      text: 'One more spider needs a third leg. Split it the same way, with both wires on one half.',
+      text: 'One more spider needs a third leg. Give it a shake and split it the same way, with both wires on one half.',
       examples: eitherEnd(...square, green),
     },
     {

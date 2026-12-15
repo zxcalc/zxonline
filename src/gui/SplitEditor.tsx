@@ -1,54 +1,53 @@
-import { TargetedPointerEvent } from "preact";
+import { ComponentProps, TargetedPointerEvent } from "preact";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Coord, EdgeData } from "../lib/Data";
 import Graph from "../lib/Graph";
 import { Split } from "../lib/Rewrites";
-import SceneCoords from "../lib/SceneCoords";
-import { wireLanes, wireTangents } from "../lib/WireShape";
+import { wireCurve, wireLanes, wireTangents } from "../lib/WireShape";
 import { INK, ZXNodeStyles } from "../lib/ZXStyles";
 import { blobPath, phaseInk, phaseName, phasePath } from "../../website/spider-ink.js";
+import { spring } from "../../website/spider-motion.js";
 import ConfigContext from "./ConfigContext";
 import Edge from "./Edge";
 import Node from "./Node";
-import { splitScene as scene, splitView } from "./SplitView";
-
-// Offer the action by the tapped spider, on the clearest side of it.
-export function SplitButton({ graph, node, view, scene, onStart }: {
-  graph: Graph; node: number; view: HTMLElement; scene: SceneCoords; onStart: () => void;
-}) {
-  const spider = graph.node(node)!;
-  const c = scene.coordToScreen(spider.coord);
-  const r = Math.max(21, scene.scale * 0.34);
-  const clearance = (p: Coord) => Math.min(
-    p.x - view.scrollLeft - 45, view.scrollLeft + view.clientWidth - p.x - 45,
-    p.y - view.scrollTop - 22, view.scrollTop + view.clientHeight - p.y - 22,
-    ...graph.nodes.filter(n => n.id !== node).map(n => {
-      const q = scene.coordToScreen(n.coord);
-      return Math.max(Math.abs(q.x - p.x) - 43, Math.abs(q.y - p.y) - 20) - r;
-    })
-  );
-  const at = [c.shift(0, -r - 28), c.shift(0, r + 28),
-    ...[-1, 1].flatMap(x => [-1, 1].map(y => c.shift(x * (r + 31), y * (r + 24)))),
-    c.shift(r + 51, 0), c.shift(-r - 51, 0)]
-    .map(p => new Coord(
-      Math.max(view.scrollLeft + 45, Math.min(p.x, view.scrollLeft + view.clientWidth - 45)),
-      Math.max(view.scrollTop + 22, Math.min(p.y, view.scrollTop + view.clientHeight - 22))
-    ))
-    .filter(p => Math.abs(p.x - c.x) >= r + 43 || Math.abs(p.y - c.y) >= r + 20)
-    .sort((a, b) => Math.min(8, clearance(b)) - Math.min(8, clearance(a)))[0] ?? c;
-  return (
-    <button class="zx-split-start zx-text-button" style={{ left: at.x, top: at.y }} onClick={onStart}>
-      <svg width="25" height="18" viewBox="0 0 25 18" aria-hidden="true" fill={ZXNodeStyles[spider.type].fill}>
-        <path d="M5 11 L20 7" stroke={INK} stroke-width="1.8" />
-        <path d={blobPath(5)} transform="translate(5 11)" />
-        <path d={blobPath(5)} transform="translate(20 7) rotate(90)" />
-      </svg>
-      Split
-    </button>
-  );
-}
+import { splitScene as scene, splitView, swayWire } from "./SplitView";
 
 type Grab = { edge: number; start: Coord; pointerId: number; at?: Coord };
+
+// Animate only the movable wires. The ink and the hit area share one
+// curve, even while the tip springs across to the other spider.
+function SwingingWire({ atSource, radius, index, ...edge }: ComponentProps<typeof Edge> & {
+  atSource: boolean; radius: number; index: number;
+}) {
+  const { data, sourceData, targetData, lane, tangents } = edge;
+  const rest = useMemo(() => wireCurve(data,sourceData,targetData,lane,tangents),
+    [data, sourceData, targetData, lane, tangents]);
+  const [curve, setCurve] = useState(rest);
+  const previous = useRef({ data, curve });
+  useLayoutEffect(() => {
+    let frame: number;
+    const { data: old, curve: from } = previous.current;
+    const start = performance.now();
+    const switching = from.length === rest.length && (old.source !== data.source || old.target !== data.target);
+    const draw = (now: number) => {
+      const beat = (now - index * 85) * Math.PI * 2 / 1750;
+      let next = swayWire(rest, atSource, radius, beat);
+      if (switching && now-start < 285) {
+        const t = spring((now-start)/285);
+        next = next.map((p,i) => {
+          const q = from[i];
+          return q.shift((p.x-q.x)*t, (p.y-q.y)*t);
+        });
+      }
+      previous.current = { data, curve: next };
+      setCurve(next);
+      frame = requestAnimationFrame(draw);
+    };
+    draw(start);
+    return () => cancelAnimationFrame(frame);
+  }, [rest, atSource, radius, index, data]);
+  return <Edge {...edge} curveOverride={curve} />;
+}
 
 function activate(event: KeyboardEvent, action: () => void) {
   if (event.key === "Enter" || event.key === " ") {
@@ -62,10 +61,13 @@ export default function SplitEditor({ graph, initial, hideBoundary, onClose, onA
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const drawing = useRef<SVGSVGElement>(null);
+  const pressedOutside = useRef(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [split, setSplit] = useState(initial);
   const [grab, setGrab] = useState<Grab>();
-  const animate = useContext(ConfigContext).getConfigBool("enableAnimations");
+  const motion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
+  const [reduce, setReduce] = useState(motion.matches);
+  const animate = useContext(ConfigContext).getConfigBool("enableAnimations") && !reduce;
 
   useLayoutEffect(() => {
     const panel = dialog.current!, svg = drawing.current!;
@@ -75,10 +77,18 @@ export default function SplitEditor({ graph, initial, hideBoundary, onClose, onA
     fit();
     const resize = new ResizeObserver(fit);
     resize.observe(svg);
+    const syncMotion = () => setReduce(motion.matches);
+    motion.addEventListener("change",syncMotion);
+    // The course and Playground embed the canvas in a same-origin frame.
+    // A click on the surrounding page should dismiss the preview too.
+    const host = window.frameElement?.ownerDocument;
+    host?.addEventListener("click", onClose, true);
     return () => {
+      motion.removeEventListener("change",syncMotion);
+      host?.removeEventListener("click", onClose, true);
       resize.disconnect();
       panel.close();
-      document.getElementById("graph-editor")?.focus({ preventScroll: true });
+      if (document.hasFocus()) document.getElementById("graph-editor")?.focus({ preventScroll: true });
     };
   }, []);
 
@@ -88,7 +98,8 @@ export default function SplitEditor({ graph, initial, hideBoundary, onClose, onA
   const spider = graph.node(split.node)!;
   const fill = ZXNodeStyles[spider.type].fill;
   const halves = [split.node, graph.freshNodeId];
-  const lanes = wireLanes(shown), tangents = wireTangents(shown);
+  const lanes = useMemo(() => wireLanes(shown), [shown]);
+  const tangents = useMemo(() => wireTangents(shown), [shown]);
   const giveQuarter = (i: number) => setSplit(s => ({ ...s, quarters: (s.quarters + (i ? 1 : 3)) % 4 }));
   const switchWire = (id: number) => setSplit(s => ({
     ...s, moving: s.moving.includes(id) ? s.moving.filter(e => e !== id) : [...s.moving, id],
@@ -101,7 +112,7 @@ export default function SplitEditor({ graph, initial, hideBoundary, onClose, onA
     const target = document.getElementById(`node-${split.node}`) as SVGGraphicsElement | null;
     const centre = target?.getScreenCTM();
     onApply(split);
-    if (!animate || !centre || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!animate || !centre) {
       onClose();
       return;
     }
@@ -141,20 +152,36 @@ export default function SplitEditor({ graph, initial, hideBoundary, onClose, onA
     setGrab(undefined);
   };
 
-  const wire = (e: EdgeData) => {
+  const wire = (e: EdgeData, index?: number) => {
     const held = grab?.edge === e.id ? grab.at : undefined;
     const end = (id: number) => {
       const n = shown.node(id)!;
       return held && halves.includes(id) ? n.setCoord(held) : n;
     };
-    return <Edge data={held ? e.setPoints(e.source === split.node || e.source === graph.freshNodeId
-        ? e.points.slice(2) : e.points.slice(0, -2)) : e}
-      sourceData={end(e.source)} targetData={end(e.target)} sceneCoords={scene}
-      lane={lanes.get(e.id)} tangents={tangents} />;
+    const atSource = halves.includes(e.source);
+    const props = {
+      data: held ? e.setPoints(atSource ? e.points.slice(2) : e.points.slice(0,-2)) : e,
+      sourceData: end(e.source), targetData: end(e.target), sceneCoords: scene,
+      lane: lanes.get(e.id), tangents,
+    };
+    return animate && index !== undefined && !held
+      ? <SwingingWire {...props} atSource={atSource} radius={radius} index={index} />
+      : <Edge {...props} />;
   };
 
   return (
     <dialog ref={dialog} aria-label="Split spider" class={animate ? "zx-split motion" : "zx-split"}
+      onPointerDown={e => {
+        // Capturing a wire can retarget its final click to the empty SVG.
+        // Only dismiss for a new press that started on the background.
+        if (e.isPrimary && e.button === 0)
+          pressedOutside.current = !(e.target as Element).closest("button, [role=button], .zx-split-wire");
+      }}
+      onPointerCancel={() => { pressedOutside.current = false; }}
+      onClick={e => {
+        if (pressedOutside.current && e.detail > 0) onClose();
+        pressedOutside.current = false;
+      }}
       onCancel={e => { e.preventDefault(); onClose(); }}
       onKeyDown={e => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
@@ -189,9 +216,20 @@ export default function SplitEditor({ graph, initial, hideBoundary, onClose, onA
             </g>
             <line x1={scene.coordToScreen(view.a).x} y1={scene.coordToScreen(view.a).y}
               x2={scene.coordToScreen(view.b).x} y2={scene.coordToScreen(view.b).y} stroke={INK} stroke-width="3" />
-            {Array.from(handles.keys(), id => (
-              <g key={id} class="zx-split-wire" onPointerDown={e => take(e, id)}>{wire(shown.edge(id)!)}</g>
-            ))}
+            {Array.from(handles, ([id, p], index) => {
+              const at = scene.coordToScreen(p);
+              return (
+                <g key={id} class="zx-split-wire" role="button" tabindex={0}
+                  aria-label={`Move wire ${index + 1} to the other spider`}
+                  onPointerDown={e => take(e, id)} onKeyDown={e => activate(e, () => switchWire(id))}
+                  onClick={e => { if (e.detail === 0) switchWire(id); }}>
+                  {wire(shown.edge(id)!, index)}
+                  {/* Keep an easy touch target without putting a mark on the wire. */}
+                  <circle class="zx-split-handle" data-wire={id} cx={at.x} cy={at.y} r="10"
+                    fill="transparent" visibility={grab?.edge === id && grab.at ? "hidden" : "visible"} />
+                </g>
+              );
+            })}
             <g class="zx-split-context" pointer-events="none">
               {shown.nodes.filter(n => !halves.includes(n.id)).map(n => {
                 const t = tangents.get(n.id);
@@ -200,20 +238,6 @@ export default function SplitEditor({ graph, initial, hideBoundary, onClose, onA
                   angle={t && Math.atan2(t.direction.y, t.direction.x)} />;
               })}
             </g>
-            {Array.from(handles, ([id, p], index) => {
-              const at = scene.coordToScreen(p);
-              return (
-                <g key={id} class="zx-split-handle" data-wire={id}
-                  transform={`translate(${at.x} ${at.y})`} role="button" tabindex={0}
-                  aria-label={`Move wire ${index + 1} to the other spider`}
-                  onPointerDown={e => take(e, id)} onKeyDown={e => activate(e, () => switchWire(id))}
-                  onClick={e => { if (e.detail === 0) switchWire(id); }}
-                  visibility={grab?.edge === id && grab.at ? "hidden" : "visible"}>
-                  <circle r="22" fill="transparent" />
-                  <circle r="9" fill="white" stroke={INK} stroke-width="2.5" />
-                </g>
-              );
-            })}
             {halves.map((id, i) => {
               const n = shown.node(id)!;
               const at = scene.coordToScreen(n.coord);
@@ -235,8 +259,8 @@ export default function SplitEditor({ graph, initial, hideBoundary, onClose, onA
       <footer>
         {handles.size > 0 && <span>
           <svg width="32" height="20" viewBox="0 0 32 20" aria-hidden="true">
-            <path d="M1 14Q16 11 31 5" fill="none" stroke={INK} stroke-width="2" stroke-linecap="round" />
-            <circle cx="16" cy="10" r="5" fill="white" stroke={INK} stroke-width="2" />
+            <path d="M5 14Q16 11 27 5" fill="none" stroke="#d9dada" stroke-width="9" stroke-linecap="round" />
+            <path d="M5 14Q16 11 27 5" fill="none" stroke={INK} stroke-width="2" stroke-linecap="round" />
           </svg>
           Tap a wire to switch spiders
         </span>}

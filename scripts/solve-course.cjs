@@ -243,8 +243,10 @@ async function solve(p, cd, i) {
     for (const k of ids) assert.equal(at[k], undefined, 'loop failed around ' + ids.join(' '));
   };
   const split = async (i, moving, phase = false) => {
-    await tap(at[i]);
-    await click(f.locator('.zx-split-start'));
+    const q = at[i];
+    await gesture([0, 17, -17, 17, -10, 0].map(d=>plus(q,alt ? d*.4 : d,alt ? d : 0)));
+    await f.locator('dialog.zx-split[open]').waitFor();
+    assert.deepEqual(await nodes(), at, 'shaking restores the starting position in the underlying diagram');
     await wait(fast ? 100 : 380);
     const assigned = () => f.evaluate(() => {
       const handles = Array.from(document.querySelectorAll('.zx-split-handle'));
@@ -612,10 +614,23 @@ async function main() {
       await p.locator('#congrats.is-earned svg').waitFor();
       await finish.scrollIntoViewIfNeeded();
       assert.equal(await finish.locator('.legs').count(),2);
+      for (const path of await finish.locator('.legs').all()) {
+        assert.equal((await path.getAttribute('d')).split('M ').length-1,8);
+      }
+      const top = finish.locator('.box .top-wire');
+      const stem = () => top.evaluate(path => {
+        const box = path.parentElement.querySelector('rect').getBoundingClientRect();
+        const tip = path.getBoundingClientRect();
+        return {tip:tip.y, length:(box.y-tip.y)/box.height};
+      });
+      const start = await stem();
       const spring = () => finish.locator('.spring').getAttribute('d');
       const before = await spring();
       await p.waitForTimeout(325);
       assert.equal(before !== await spring(), !fast, 'movement respects reduced motion');
+      const end = await stem();
+      assert.ok(Math.abs(end.length-20/34)<.001);
+      assert.ok(Math.abs(end.length-start.length)<.001, 'the short top wire travels with the box');
       if (save) await finish.screenshot({path:tag+'-congrats.png'});
       await click(p.locator('[data-progress-action=start-over]'));
       assert.equal(await p.locator('#congrats.is-earned').count(),0);

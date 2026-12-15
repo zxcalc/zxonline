@@ -584,7 +584,7 @@ const isSpider = (n: NodeData | undefined) =>
 //   cut                         draw a line
 //                               across doubled wires: leg chop (as many as the line crosses)
 //                               through a Z and an X spider: undo a leg chop
-//   split                       tap a spider and choose Split
+//   split                       shake a spider and distribute its wires
 //   gather                      draw a loop around them
 //                               square popping, copy backwards
 //   tug a wire                  yanking

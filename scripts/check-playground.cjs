@@ -69,6 +69,11 @@ const centre = async locator => {
     await drop('one eighth turn',a);
     await drop('three quarters of a turn',b);
     assert.equal(await turn(0),1/8); assert.equal(await turn(1),.75);
+    await drop('a quarter turn',b);
+    assert.equal(await turn(1),0,'three quarters plus a quarter wraps');
+    if (!reduce) await p.waitForTimeout(440);
+    assert.equal(await nodes.nth(1).locator('.zx-phase').count(),0);
+    await undo(); assert.equal(await turn(1),.75);
     await drop('a half turn',pt(.5,.85));
     await counts(2,0,'phase missed both spiders');
     await undo(); assert.equal(await turn(1),0);
@@ -79,11 +84,25 @@ const centre = async locator => {
     assert.equal(await turn(0),1/8);
     await field.fill('2/9');
     await drop('Custom turn',a);
-    assert.equal(await turn(0),2/9);
+    assert.equal(await turn(0),25/72,'add two ninths to one eighth');
     assert.equal(await turn(1),1/7,'dragging a custom turn leaves the selected neighbour alone');
+    assert.equal(await field.inputValue(),'2/9','keep the same custom wedge for another drop');
+    await field.focus();
+    await field.blur();
+    assert.equal(await turn(0),25/72,'reading the field does not set the phase');
+    await drop('Custom turn',a);
+    assert.equal(await turn(0),41/72,'stack the same custom turn again');
+    await undo();
+    assert.equal(await turn(0),25/72);
     await undo();
     assert.equal(await turn(0),1/8);
     assert.equal(await turn(1),1/7);
+    await drop('one eighth turn',a);
+    assert.equal(await turn(0),1/4);
+    await click(button('a half turn'));
+    assert.equal(await turn(0),.5,'a tap sets the turn directly');
+    await drop('five eighths of a turn',a);
+    assert.equal(await turn(0),1/8,'half plus five eighths');
     await pen();
     await stroke(line(a,b,22).map(([x,y],i)=>[x,y+Math.sin(i*1.8)*2.5]));
     await counts(2,1,'pen between spiders');
@@ -130,6 +149,64 @@ const centre = async locator => {
     for(const [i,j] of [[0,1],[1,3],[3,2],[2,0]]) await drag(corners[i],corners[j]);
     for(let i=0;i<4;i++) await drag(corners[i],pt(i%2?.9:.1,i<2?.18:.82));
     await pen();await counts(8,8,'four corners plus outside wires');
+    const split=f.locator('dialog.zx-split[open]');
+    const shake=async at=>{
+      await stroke([0,20,-15,19,-5,0].map(x=>plus(at,x,0)));
+      await split.waitFor();
+    };
+    await shake(corners[0]);
+    const halos=split.locator('.zx-split-wire .zx-wire-halo');
+    assert.equal(await halos.count(),3);
+    for (const halo of await halos.all()) {
+      const [opacity,animation]=await halo.evaluate(el=>[getComputedStyle(el).opacity,getComputedStyle(el).animationName]);
+      assert.ok(Number(opacity)>0);
+      assert.equal(animation,reduce?'none':'zx-wire-pulse');
+    }
+    assert.equal(await split.locator('.zx-wire-halo').evaluateAll(els=>els.filter(el=>
+      !el.closest('.zx-split-wire') && Number(getComputedStyle(el).opacity)>0).length),0);
+    assert.equal(await split.locator('.zx-split-wire circle[fill="white"], footer circle').count(),0);
+    await p.waitForTimeout(320);
+    const wire=split.locator('.zx-split-wire path:nth-child(2)').first();
+    const sample=()=>wire.evaluate(path=>{
+      const start=path.getPointAtLength(0),end=path.getPointAtLength(path.getTotalLength());
+      const d=path.getAttribute('d');
+      return {d,ends:[start.x,start.y,end.x,end.y],matched:d===path.previousElementSibling.getAttribute('d')};
+    });
+    const before=await sample();
+    await p.waitForTimeout(250);
+    const after=await sample();
+    assert.ok(before.matched && after.matched, 'the halo follows the moving wire');
+    assert.deepEqual(before.ends,after.ends,'both wire ends stay attached');
+    assert.equal(before.d!==after.d,!reduce,'only the bend sways, respecting reduced motion');
+    await save('split');
+    const area=await split.boundingBox();
+    const point=await wire.evaluate(path=>{
+      for (let i=1; i<20; i++) {
+        const pt=path.getPointAtLength(i*path.getTotalLength()/20).matrixTransform(path.getScreenCTM());
+        const hit=document.elementFromPoint(pt.x,pt.y);
+        if (hit?.tagName==='path' && hit.closest('.zx-split-wire')===path.closest('.zx-split-wire')) return [pt.x,pt.y];
+      }
+    });
+    assert.ok(point,'an exposed part of the wire is clickable');
+    await stroke([[area.x+point[0],area.y+point[1]]]);
+    await p.waitForTimeout(reduce?50:350);
+    assert.notDeepEqual((await sample()).ends,before.ends,'a tap moves the wire to the other spider');
+    await click(split.locator('.zx-split-handle').first());
+    await p.waitForTimeout(reduce?50:350);
+    assert.deepEqual((await sample()).ends,before.ends,'a second tap switches the wire back');
+    await click(split.locator('.zx-split-half').last());
+    const blank=split.locator('.zx-split-picture');
+    const position={x:12,y:14};
+    await (touch ? blank.tap({position}) : blank.click({position}));
+    await split.waitFor({state:'hidden'});
+    await counts(8,8,'a blank click cancels the preview');
+    assert.equal(await turn(0),0);
+    await shake(corners[0]);
+    const scroll=await p.evaluate(()=>scrollY);
+    await click(p.locator('h1'));
+    await split.waitFor({state:'hidden'});
+    await p.evaluate(y=>scrollTo(0,y),scroll);
+    await counts(8,8,'clicking outside the frame also cancels');
     const loop=[pt(.50,.21),pt(.82,.21),pt(.82,.79),pt(.18,.79),pt(.18,.21),pt(.50,.21)];
     await stroke(loop.slice(1).flatMap((q,k)=>line(loop[k],q,8)));
     await counts(6,5,'lasso pops in normal mode');
@@ -142,6 +219,20 @@ const centre = async locator => {
     await drop('one eighth turn',left);await drop('a half turn',right);
     await pen();await drag(left,right);await pen();
     await counts(2,1,'close neighbours');
+    await stroke([left]);
+    assert.equal(await f.locator('dialog[open],.zx-split-start').count(),0,'a tap only selects');
+    await shake(left);
+    await click(button('Cancel'));
+    await counts(2,1,'shake near a neighbour, then cancel');
+    assert.equal(await turn(0),1/8);
+    assert.equal(await turn(1),.5);
+    if(!touch){
+      await stroke([left]);
+      await p.keyboard.press('s');
+      await split.waitFor();
+      await p.keyboard.press('Escape');
+      await split.waitFor({state:'hidden'});
+    }
     await stroke(line(plus(left,9,0),plus(left,13,0)));
     await counts(2,1,'a tiny off-centre move is not a fusion');
     await drag(plus(left,7,0),right);

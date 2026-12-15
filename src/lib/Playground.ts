@@ -4,7 +4,11 @@ import { distToSegment, SPIDER_DIAMETER } from "./geometry";
 import { nearestOnWire, wireCurve, wireLanes, wireTangents } from "./WireShape";
 
 export type Stamp = { type: ZXNodeType.Z | ZXNodeType.X | ZXNodeType.Hadamard } | { phase: [number, number] };
-export type Placement = { graph: Graph; node: number };
+export type Placement = {
+  graph: Graph;
+  node: number;
+  addition?: { from: number; amount: number };
+};
 
 const distance = (a: Coord, b: Coord) => Math.hypot(a.x - b.x, a.y - b.y);
 const dot = (g: Graph, type: ZXNodeType, at: Coord) =>
@@ -105,7 +109,15 @@ export function placeStamp(g: Graph, stamp: Stamp, at: Coord, scale: number, tou
   const closest = g.nodes.sort((a,b) => distance(a.coord,at)-distance(b.coord,at))[0];
   if ("phase" in stamp) {
     if (!closest || !g.isSpider(closest.id) || distance(closest.coord,at) > radius + near(6)) return;
-    return {graph:setSpiderPhase(g,closest.id,stamp.phase),node:closest.id};
+    // A dragged wedge is added once, exactly like fusing a matching
+    // spider. Every hover preview starts from the unmodified graph.
+    const turn = stamp.phase[0] / (2*stamp.phase[1]);
+    const amount = turn - Math.floor(turn);
+    return {
+      graph: amount ? g.updateNodeData(closest.id,n=>n.addPhase(stamp.phase)) : g,
+      node: closest.id,
+      addition: amount ? { from: closest.turns, amount } : undefined,
+    };
   }
   const type = stamp.type;
   if (closest && closest.type === ZXNodeType.Boundary && distance(closest.coord,at) < radius && type !== ZXNodeType.Hadamard) {

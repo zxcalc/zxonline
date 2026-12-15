@@ -13,7 +13,7 @@ import * as R from "../lib/Rewrites";
 import { parseTurns, turnsLabel } from "../lib/Turns";
 import { drawWire, penBends, placeStamp } from "../lib/Playground";
 import { carryBends, curveForEdge, fusionLanes, wireCurve, wireLanes, wirePointAt } from "../lib/WireShape";
-import { splitScene, splitView } from "../gui/SplitView";
+import { splitScene, splitView, swayWire } from "../gui/SplitView";
 import { createShakeDetector } from "../lib/shakeDetector";
 
 describe("Wiggling a wire", () => {
@@ -169,6 +169,25 @@ describe("Turns", () => {
 });
 
 describe("Playground pen and palette", () => {
+  it("stacks dropped wedges exactly and never counts repeated hover samples twice", () => {
+    for (const type of [ZXNodeType.Z, ZXNodeType.X] as const) {
+      const at = new Coord(0,0);
+      const { graph, node } = placeStamp(new Graph(),{type},at,65)!;
+      const add = (g:Graph, value:string) => placeStamp(g,{phase:parseTurns(value)!},at,65)!;
+      const eighth = add(graph,"1/8").graph;
+      for (let i = 0; i < 8; i++) {
+        const preview = add(eighth,"2/9");
+        assert.equal(preview.graph.node(node)!.turns,25/72);
+        assert.equal(preview.addition!.from,1/8);
+        assert.equal(preview.addition!.amount,2/9);
+      }
+      assert.equal(eighth.node(node)!.turns,1/8);
+      assert.equal(add(eighth,"7/8").graph.node(node)!.turns,0);
+      assert.equal(add(eighth,"-1/4").graph.node(node)!.turns,7/8);
+      assert.strictEqual(add(eighth,"0").graph,eighth);
+    }
+  });
+
   it("ignores hand wobble and keeps the four lobes of a deliberate wave", () => {
     for (const scale of [35, 65, 108]) for (const steps of [24, 120, 430]) {
       const stroke = (y: (t:number) => number) => Array.from({length:steps+1},(_,i) =>
@@ -1031,6 +1050,21 @@ describe("Cutting and circling", () => {
       assert.deepEqual(after.handles, view.handles);
       const scale = splitScene.scale;
       const points = Array.from(view.handles.values());
+      for (const [key, grip] of view.handles) {
+        const curve = curveForEdge(view.graph, key);
+        const source = view.graph.edge(key)!.source;
+        const atSource = source === n.a || source === g.freshNodeId;
+        const oriented = (path: Coord[]) => atSource ? path : [...path].reverse();
+        const rest = oriented(curve);
+        assert.deepEqual(rest[6], grip);
+        for (const beat of [0, Math.PI]) {
+          const pose = oriented(swayWire(curve, atSource, view.radius, beat));
+          assert.deepEqual(pose[0], rest[0], "the wire stays on its spider");
+          assert.deepEqual(pose.slice(5), rest.slice(5), "the grip, pins and far end stay still");
+          assert.notDeepEqual(pose[1], rest[1], "the tip sways");
+          assert.isAtMost(Math.hypot(pose[1].x-rest[1].x,pose[1].y-rest[1].y), view.radius*.25);
+        }
+      }
       for (const [i, p] of points.entries()) {
         assert.isAtMost(Math.abs(p.x) * scale + 20, w / 2);
         assert.isAtMost(Math.abs(p.y) * scale + 20, h / 2);
