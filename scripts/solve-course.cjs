@@ -582,7 +582,7 @@ async function main() {
   try {
     await p.goto(base + 'slides.html');
     const next = p.locator('#next-button');
-    const slides = p.locator('.slide');
+    const slides = p.locator('.slide:not(.finish-slide)');
     assert.equal(await slides.count(), 26);
     for (const i of wanted.length ? wanted : Array.from({
       length: 26
@@ -604,6 +604,29 @@ async function main() {
           assert.equal(href, i === 19 ? 'index.html' : 'index.html#congrats');
         }
         await click(next);
+        if (i === 20) {
+          const party = p.locator('.finish-slide.is-active #congrats.is-earned');
+          const more = p.getByRole('button', { name: 'Do more exercises?', exact: true });
+          await party.locator('svg').waitFor();
+          assert.ok(await next.isHidden());
+          assert.equal(new URL(p.url()).hash, '#congrats');
+          const bounds = await party.boundingBox(), button = await more.boundingBox();
+          assert.ok(bounds.y >= 0 && button.y >= bounds.y + bounds.height - 1);
+          assert.ok(button.y + button.height <= viewport.height);
+          assert.ok(Math.abs(bounds.x + bounds.width/2 - button.x - button.width/2) < 1);
+          const spring = party.locator('.spring');
+          const before = await spring.getAttribute('d');
+          await p.waitForTimeout(325);
+          assert.equal(before !== await spring.getAttribute('d'), !fast);
+          if (save) await p.screenshot({path:tag+'-finish-slide.png'});
+          await click(p.locator('#back-button'));
+          assert.ok(await slides.nth(20).locator('.is-resolved').isVisible());
+          await click(next);
+          await click(more);
+          await slides.nth(21).locator('[data-lesson-id="PQS_BIALGEBRA_23"]').waitFor();
+          assert.equal(new URL(p.url()).hash, '#slide-21');
+          console.log('PASS final proof, celebration slide, Back and Do more exercises?');
+        }
       } catch (e) {
         console.log('FAIL', i, e.stack.slice(0, 520));
         process.exitCode = 1;

@@ -421,6 +421,10 @@ test('only the 15 exercises open editors and the approved fusion row remains',()
     if (/\bexercise\b/.test(attrs)) {
       assert.equal((body.match(/<iframe\b/g)||[]).length, 1);
       assert.equal((body.match(/<button\b/g)||[]).length, 1);
+    } else if (attrs.includes('finish-slide')) {
+      assert.doesNotMatch(body, /iframe/);
+      assert.match(body, /class="course-finish"/);
+      assert.match(body, /<button id="more-exercises-button" type="button">Do more exercises\?<\/button>/);
     } else assert.doesNotMatch(body, /iframe|<button/);
   }
 });

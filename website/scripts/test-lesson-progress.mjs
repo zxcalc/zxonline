@@ -20,7 +20,8 @@ class Element {
   }
   addEventListener(type, callback) { const list = this.events.get(type) || []; list.push(callback); this.events.set(type, list); }
   dispatchEvent(event) { for (const callback of this.events.get(event.type) || []) callback(event); }
-  click() { if (!this.disabled) this.dispatchEvent({ type: 'click', target: this, preventDefault() {} }); }
+  focus() {}
+  click() { if (!this.disabled && !this.hidden) this.dispatchEvent({ type: 'click', target: this, preventDefault() {} }); }
   setAttribute(name, value) { this.attributes.set(name, value); }
   getAttribute(name) { return this.attributes.get(name) || null; }
   removeAttribute(name) { this.attributes.delete(name); }
@@ -57,7 +58,7 @@ function browserTabs(initial = {}) {
     const stages = [];
     const slides = [...deckHtml.matchAll(/<section\b([^>]*)>([\s\S]*?)<\/section>/g)]
       .filter(match => /class="[^"]*\bslide\b/.test(match[1])).map(match => {
-        const slide = new Element();
+        const slide = new Element({}, match[1].includes('finish-slide') ? ['finish-slide'] : []);
         const lesson = match[2].match(/data-lesson-id="([^"]+)"/);
         if (lesson) {
           const stage = new Element({ lessonId: lesson[1] });
@@ -74,9 +75,11 @@ function browserTabs(initial = {}) {
     const links = page === 'overview' ? [...overviewHtml.matchAll(/data-game-slide="(\d+)"/g)].map(match => new Element({ gameSlide: match[1] })) : [];
     const actions = page === 'overview' ? ['unlock-all', 'start-over'].map(progressAction => new Button({ progressAction })) : [];
     const back = new Button(), next = new Button(), appended = [], finish = new Element(), overviewLink = new Element();
+    const finishSlide=slides.find(slide=>slide.classList.contains('finish-slide')), more=new Button();
     const document = {
       querySelectorAll(selector) { return selector === '.slide' ? slides : selector === '[data-zx-exercise]' ? page === 'deck' ? stages : [] : selector === '[data-game-slide]' ? links : selector === '[data-progress-action]' ? actions : []; },
       querySelector: selector => selector === '#back-button' ? back : selector === '#next-button' ? next :
+        selector === '.finish-slide' ? finishSlide : selector === '#more-exercises-button' ? more :
         selector === '.course-finish' ? finish : selector === '.deck-controls a' ? overviewLink : { offsetHeight: 20 },
       createElement: () => ({ setAttribute() {}, getContext: () => ({ setTransform() {} }) }),
       body: { append: canvas => appended.push(canvas) },
@@ -84,7 +87,7 @@ function browserTabs(initial = {}) {
     const context = { window: win, document, HTMLElement: Element, HTMLButtonElement: Button, HTMLIFrameElement: Frame, CustomEvent: FakeEvent, Event: FakeEvent, requestAnimationFrame: () => 1, performance: { now: () => 0 }, getComputedStyle: () => ({ paddingTop: '0', paddingBottom: '0', marginTop: '0', marginBottom: '0' }) };
     runInNewContext(exerciseScript, context);
     if (page === 'deck') runInNewContext(deckScript, context);
-    const tab = { window: win, slides, stages, links, next, back, appended, finish, overviewLink, action(name) { actions.find(action => action.dataset.progressAction === name).click(); } };
+    const tab = { window: win, slides: slides.filter(slide => slide !== finishSlide), finishSlide, more, stages, links, next, back, appended, finish, overviewLink, action(name) { actions.find(action => action.dataset.progressAction === name).click(); } };
     tabs.push(tab); return tab;
   }
   function flush() { let count = 0; while (queue.length) { assert.ok(++count < 100, 'Storage synchronization must not loop'); queue.shift()(); } }
@@ -105,13 +108,16 @@ test('normal progression gates an unsolved exercise and only genuine completion 
   deck.next.click(); assert.equal(deck.window.location.hash, '#slide-3');
 });
 
-test('Congrats needs ten distinct main solves, survives reload and clears across tabs', () => {
-  const browser=browserTabs({[MAX_KEY]:'999'}), overview=browser.create('overview');
+test('only the final proof earns Congrats, including after skipping ahead, across tabs and reload', () => {
+  const browser=browserTabs(), overview=browser.create('overview');
   const earned=tab=>tab.finish.classList.contains('is-earned');
-  assert.equal(earned(overview),false);
   overview.action('unlock-all');
+  const deck=browser.create('deck','#slide-20');
+  deck.next.click();
+  assert.equal(deck.window.location.hash,'#congrats');
+  assert.equal(earned(deck),false);
   assert.equal(earned(overview),false);
-  const deck=browser.create();
+  deck.back.click();
   const solve=(k,wrongSource=false)=>{
     const stage=deck.stages[k], iframe=stage.querySelector('iframe');
     if (!stage.classList.contains('is-canvas-open')) stage.querySelector('.zx-open-canvas').click();
@@ -119,18 +125,54 @@ test('Congrats needs ten distinct main solves, survives reload and clears across
       source:wrongSource?{}:iframe.contentWindow,data:{type:'zx-online:lesson-solved',lessonId:stage.dataset.lessonId}}));
     browser.flush();
   };
-  for (const k of [9,9,1,2,3,4,5,6,7,8,10,11,12,13,14]) solve(k);
-  solve(0,true);
+  solve(10); // A bonus exercise doesn't earn the celebration.
+  solve(9,true);
   assert.equal(earned(overview),false);
-  solve(0);
+  solve(9);
   assert.equal(earned(overview),true);
+  assert.equal(earned(deck),true);
+  assert.equal(deck.overviewLink.href,'index.html#congrats');
   const another=browser.create('overview');
   assert.equal(earned(another),true);
-  assert.equal(deck.overviewLink.href,'index.html#congrats');
   another.action('start-over'); browser.flush();
   assert.equal(earned(overview),false);
-  assert.equal(earned(another),false);
+  assert.equal(earned(deck),false);
   assert.equal(deck.overviewLink.href,'index.html');
+});
+
+test('the celebration sits between the final proof and bonus lessons without renumbering links', () => {
+  const browser=browserTabs({[MAX_KEY]:'20'});
+  const deck=browser.create('deck','#congrats');
+  assert.equal(deck.window.location.hash,'#slide-20');
+  deck.next.click();
+  assert.equal(deck.next.disabled,true);
+  const stage=deck.slides[20].exercise;
+  deck.window.dispatchEvent(new FakeEvent('message',{origin:deck.window.location.origin,
+    source:stage.querySelector('iframe').contentWindow,data:{type:'zx-online:lesson-solved',lessonId:'image-022'}}));
+  deck.next.click();
+  assert.ok(deck.finishSlide.classList.contains('is-active'));
+  assert.equal(deck.window.location.hash,'#congrats');
+  assert.ok(deck.next.hidden);
+  assert.equal(browser.values.get(MAX_KEY),'20');
+  const reload=browser.create('deck','#congrats');
+  assert.ok(reload.finishSlide.classList.contains('is-active'));
+  assert.ok(reload.finish.classList.contains('is-earned'));
+  deck.back.click();
+  assert.equal(deck.window.location.hash,'#slide-20');
+  assert.ok(!deck.next.disabled && !deck.next.hidden);
+  deck.next.click(); deck.more.click();
+  assert.equal(deck.window.location.hash,'#slide-21');
+  assert.equal(browser.values.get(MAX_KEY),'21');
+  assert.equal(deck.next.textContent,'OK');
+  assert.ok(!deck.next.hidden);
+  const saved=browser.create('deck','#slide-21');
+  assert.ok(saved.slides[21].classList.contains('is-active'));
+  assert.equal(saved.slides[21].exercise.dataset.lessonId,'PQS_BIALGEBRA_23');
+  saved.back.click();
+  assert.ok(saved.finishSlide.classList.contains('is-active'));
+  browser.create('overview').action('start-over'); browser.flush();
+  assert.equal(saved.window.location.hash,'#slide-0');
+  assert.ok(!saved.next.hidden);
 });
 
 test('all 15 exercises open their own editor and accept completion from it', () => {
@@ -143,7 +185,7 @@ test('all 15 exercises open their own editor and accept completion from it', () 
   assert.ok(!deckHtml.includes('book-practice.js'));
   const browser=browserTabs({[ALL_KEY]:'true'}),deck=browser.create();
   for(const index of [2,4,6,9,11,13,15,17,19,20,21,22,23,24,25]) {
-    for(let i = 0; i < deck.slides.length && deck.window.location.hash!==`#slide-${index}`; i++) deck.next.click();
+    for(let i = 0; i < deck.slides.length && deck.window.location.hash!==`#slide-${index}`; i++) (deck.next.hidden ? deck.more : deck.next).click();
     assert.equal(deck.window.location.hash, `#slide-${index}`);
     const stage=deck.slides[index].exercise,frame=stage.querySelector('iframe');
     stage.querySelector('.zx-open-canvas').click();

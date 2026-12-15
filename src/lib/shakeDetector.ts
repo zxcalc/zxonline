@@ -13,27 +13,56 @@ export const DEFAULT_SHAKE_CONFIG: ShakeConfig = {
 };
 
 export interface ShakeDetector {
-  sample(x: number, y: number, t: number): boolean;
+  sample(x: number, y: number, t: number, mode?: "wire" | "spider" | "drop"): boolean;
   reset(): void;
 }
 
+type Sample = { x: number; y: number; t: number };
+
+// Two turns can also mean "overshot the other spider, back up, try again".
+// A shake retraces a local stroke. Project the pickup and the return onto
+// the line between its two extremes, so diagonal shakes work too.
+function rocksInPlace(pickup: Sample, a: Sample, b: Sample, x: number, y: number, touched: boolean) {
+  const dx = a.x - b.x, dy = a.y - b.y;
+  const length = Math.hypot(dx,dy);
+  const along = ((pickup.x-b.x)*dx + (pickup.y-b.y)*dy) / length;
+  const offset = Math.abs((pickup.x-b.x)*dy - (pickup.y-b.y)*dx) / length;
+  const drift = Math.abs((x-b.x)*dy - (y-b.y)*dx) / length;
+  if (Math.max(offset,drift) > Math.max(5, length*.32)) return false;
+  if (Math.hypot(x-b.x,y-b.y) > 1.5*length + 4) return false;
+  // When a drop was offered, prefer it unless the user swung to both
+  // sides of the pickup. A neighbour on one side mustn't block that shake.
+  const inset = touched ? .15*length : -Math.max(4, .18*length);
+  return along >= inset && along <= length-inset;
+}
+
 export function createShakeDetector(config: ShakeConfig = DEFAULT_SHAKE_CONFIG): ShakeDetector {
-  let tip: { x: number; y: number; t: number } | undefined;
+  let tip: Sample | undefined;
+  let pickup: Sample | undefined;
+  let previousTurn: Sample | undefined;
+  let touched = false;
   let axis: { x: number; y: number } | undefined;
   let start = 0;
   let turns = 0;
 
   function reset(): void {
-    tip = axis = undefined;
+    tip = pickup = previousTurn = axis = undefined;
+    touched = false;
     turns = 0;
   }
 
-  function sample(x: number, y: number, t: number): boolean {
-    if (!tip) {
-      tip = { x, y, t };
+  function sample(x: number, y: number, t: number, mode: "wire" | "spider" | "drop" = "wire"): boolean {
+    if (!tip || !pickup) {
+      pickup = tip = { x, y, t };
       return false;
     }
 
+    if (t - tip.t > 350) {
+      // Pausing establishes a new place to shake after moving a spider.
+      pickup = tip;
+      touched = false;
+    }
+    if (mode === "drop") touched = true;
     // Measure from the end of a stroke, so small samples add up and
     // jitter at the turning point never counts as a reversal.
     const dx = x - tip.x, dy = y - tip.y;
@@ -52,9 +81,14 @@ export function createShakeDetector(config: ShakeConfig = DEFAULT_SHAKE_CONFIG):
       if (Math.max(-along, across) < config.strokePx) return false;
       if (-along >= across) {
         if (++turns >= config.reversals) {
-          reset();
-          return true;
+          if (mode === "wire" || !previousTurn || rocksInPlace(pickup, previousTurn, tip, x, y, touched)) {
+            reset();
+            return true;
+          }
+          // A drag can flow into a deliberate shake on open paper.
+          if (!touched) pickup = previousTurn;
         }
+        previousTurn = tip;
       } else {
         // Turning a corner (for instance to circle a group) starts over.
         turns = 0;

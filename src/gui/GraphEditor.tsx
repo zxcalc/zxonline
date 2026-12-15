@@ -113,6 +113,14 @@ const uiStateReducer = (state: UIState, action: UIState | "reset"): UIState => {
   }
 };
 
+function coversViewport(coords: SceneCoords, fit?: boolean) {
+  const viewport = document.getElementById("graph-editor-viewport")!;
+  // A fitted SVG is only as large as its viewport. Use the original 80-unit
+  // paper bounds for its zoom limit, independently of the current crop.
+  return fit ? coords.scale * 80 >= Math.max(viewport.clientWidth, viewport.clientHeight)
+    : coords.screenWidth >= viewport.clientWidth && coords.screenHeight >= viewport.clientHeight;
+}
+
 const GraphEditor = ({
   tool,
   onToolChanged: setTool,
@@ -143,7 +151,7 @@ const GraphEditor = ({
   const shakeDetector = useRef(createShakeDetector());
 
   // a rewrite being shown: the frame to draw in place of the graph
-  const [animationFrame, setFrame] = useState<Frame | undefined>(undefined);
+  const [animationFrame, setFrame] = useState<Frame & { destination: Graph }>();
   const playing = useRef<boolean>(false);
   const animation = useRef(0);
   // the cut being drawn, in graph coordinates
@@ -225,10 +233,10 @@ const GraphEditor = ({
     shakeDetector.current.reset();
     shakeDetector.current.sample(event.clientX, event.clientY, event.timeStamp);
   };
-  const shaken = (event: PointerEvent) => {
+  const shaken = (event: PointerEvent, mode: "wire" | "spider" | "drop") => {
     const samples = event.getCoalescedEvents?.();
     return (samples?.length ? samples : [event]).some(point =>
-      shakeDetector.current.sample(point.clientX, point.clientY, point.timeStamp));
+      shakeDetector.current.sample(point.clientX, point.clientY, point.timeStamp, mode));
   };
 
   // On small screens a finger can cover a whole spider. Use the nearest
@@ -285,13 +293,13 @@ const GraphEditor = ({
       const tick = (now: number) => {
         const t = Math.max(0, Math.min(1, (now - started) / motion.duration));
         if (t < 1) {
-          setFrame(frameAt(motion, t));
+          setFrame({ ...frameAt(motion, t), destination: result });
           animation.current = requestAnimationFrame(tick);
         } else {
           run(i + 1);
         }
       };
-      setFrame(frameAt(motion, 0));
+      setFrame({ ...frameAt(motion, 0), destination: result });
       animation.current = requestAnimationFrame(tick);
     };
     run(0);
@@ -343,9 +351,10 @@ const GraphEditor = ({
   useLayoutEffect(() => {
     // Grab focus initially and when the editor tab gains focus
     const editor = document.getElementById("graph-editor")!;
-    editor.focus();
-    const focusHandler = () => editor.focus();
+    editor.focus({preventScroll:true});
+    const focusHandler = () => editor.focus({preventScroll:true});
     window.addEventListener("focus", focusHandler);
+    if (fit) return () => window.removeEventListener("focus", focusHandler);
 
     // Center the viewport and preserve the current center point on resize
     const initCoords = new SceneCoords();
@@ -378,26 +387,29 @@ const GraphEditor = ({
       window.removeEventListener("focus", focusHandler);
       resizeObserver.disconnect();
     };
-  }, []);
+  }, [fit]);
 
-  // Keep the original framing through drags and rewrites. A split near the
-  // edge or a narrower screen can need extra room for the committed diagram.
+  // Keep the original centre throughout. Reserve room for a rewrite's
+  // destination while the spiders are still moving, before they hit the edge.
   const fitBox = useRef<[number, number, number, number] | undefined>(undefined);
-  const fitSource = freeEdit ? saved.numNodes > 0 : saved;
+  const fitSource = freeEdit ? undefined : animationFrame?.destination ?? saved;
+  const [rescaling, setRescaling] = useState(false);
+  const currentFit = useRef<SceneCoords>();
   useLayoutEffect(() => {
     if (!fit) return;
-    const bounds = !freeEdit && saved.numNodes ? drawingBounds(saved) : undefined;
+    const bounds = fitSource?.numNodes ? drawingBounds(fitSource) : undefined;
     if (!fitBox.current && bounds) fitBox.current = bounds;
     const [x0, y0, x1, y1] = fitBox.current ?? [-5, -3.3, 5, 3.3];
     const middle = new Coord((x0 + x1) / 2, (y0 + y1) / 2);
     const [left, bottom, right, top] = bounds ?? [x0, y0, x1, y1];
     const width = Math.max(2*(middle.x-left), 2*(right-middle.x));
     const height = Math.max(2*(middle.y-bottom), 2*(top-middle.y));
-    const viewport = document.getElementById("graph-editor-viewport")!;
+    const viewport = board.current!;
+    let w = 0, h = 0;
     let pending = 0;
-    const apply = () => {
-      const w = viewport.clientWidth;
-      const h = viewport.clientHeight;
+    const apply = (animate: boolean) => {
+      w = viewport.clientWidth;
+      h = viewport.clientHeight;
       if (w === 0 || h === 0) return;
       // A fixed screen margin stays useful on a phone and leaves the
       // full width available to a long circuit on a short laptop display.
@@ -406,24 +418,43 @@ const GraphEditor = ({
         ? Math.min(w/12.2, h/9.2, 92)
         : Math.min(100, (w-2*margin)/(x1-x0), (h-2*margin)/(y1-y0),
           (w-14)/width, (h-14)/height);
-      const scale = Math.max(1, Math.floor(fitScale));
-      const coords = new SceneCoords().setZoom(Math.log(scale / 64) / Math.log(1.25));
-      setSceneCoords(current => current.equals(coords) ? current : coords);
-      const centre = coords.coordToScreen(middle);
+      const scale = Math.max(1, fitScale);
+      const from = currentFit.current?.scale ?? scale;
       cancelAnimationFrame(pending);
-      pending = requestAnimationFrame(() => {
-        viewport.scrollLeft = centre.x - viewport.clientWidth / 2;
-        viewport.scrollTop = centre.y - viewport.clientHeight / 2;
-      });
+      const draw = (value: number) => {
+        const coords = SceneCoords.fitted(w, h, middle, value);
+        currentFit.current = coords;
+        setSceneCoords(current => current.equals(coords) ? current : coords);
+      };
+      if (!animate || Math.abs(scale - from) < .01 || !config.getConfigBool("enableAnimations") ||
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        setRescaling(false);
+        draw(scale);
+        return;
+      }
+      setRescaling(true);
+      const start = performance.now();
+      const duration = playing.current ? 330 : 180;
+      const tick = (now: number) => {
+        const t = Math.max(0, Math.min(1, (now - start) / duration));
+        draw(from + (scale - from) * t * t * (3 - 2*t));
+        if (t < 1) pending = requestAnimationFrame(tick);
+        else setRescaling(false);
+      };
+      pending = requestAnimationFrame(tick);
     };
-    apply();
-    const observer = new ResizeObserver(apply);
+    apply(true);
+    // A window resize already supplies intermediate sizes. Follow them
+    // directly, without starting a new easing animation for each one.
+    const observer = new ResizeObserver(() => {
+      if (w !== viewport.clientWidth || h !== viewport.clientHeight) apply(false);
+    });
     observer.observe(viewport);
     return () => {
       cancelAnimationFrame(pending);
       observer.disconnect();
     };
-  }, [fit, fitSource]);
+  }, [fit, fitSource, freeEdit]);
 
   const mousePositionToCoord = (event: TargetedMouseEvent<SVGSVGElement>): Coord => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -508,6 +539,16 @@ const GraphEditor = ({
   const updateSceneCoords = useCallback(
     (coords: SceneCoords, focalPoint: Coord | undefined = undefined) => {
       if (!sceneCoords.equals(coords)) {
+        if (fit) {
+          const view = board.current!;
+          const w = view.clientWidth, h = view.clientHeight;
+          const p = focalPoint ?? new Coord(w/2,h/2);
+          const centre = sceneCoords.coordFromScreen(p).shift((w/2-p.x)/coords.scale, (p.y-h/2)/coords.scale);
+          const next = SceneCoords.fitted(w,h,centre,coords.scale);
+          currentFit.current = next;
+          setSceneCoords(next);
+          return;
+        }
         setSceneCoords(coords);
         const editor = document.getElementById("graph-editor")!;
         if (config.getConfigBool("showGrid")) drawGrid(
@@ -530,7 +571,7 @@ const GraphEditor = ({
         viewport.scrollTop += c1.y - c0.y;
       }
     },
-    [sceneCoords, setSceneCoords]
+    [fit, sceneCoords, setSceneCoords]
   );
 
   const handlePointerDown = (event: TargetedPointerEvent<SVGSVGElement>) => {
@@ -706,7 +747,7 @@ const GraphEditor = ({
         }, PIN_HOLD_MS);
       }
       // Only an intentional back-and-forth shake releases every pin on this wire.
-      if (t.base.hasPoints(edge) && shaken(event)) {
+      if (t.base.hasPoints(edge) && shaken(event, "wire")) {
         const m = yankMove(t.held, edge)!;
         dropTug();
         clickedEdge.current = undefined;
@@ -738,13 +779,6 @@ const GraphEditor = ({
           },
         });
       } else if (uiState.draggingNodes && uiState.prevGraph !== undefined) {
-        if (rules.has("fusion") && selectedNodes.size === 1) {
-          const [node] = selectedNodes;
-          if (uiState.prevGraph.isSpider(node) && shaken(event)) {
-            beginSplit(uiState.prevGraph, node);
-            return;
-          }
-        }
         const c1 = sceneCoords.coordFromScreen(uiState.mouseDownPos);
         const c2 = sceneCoords.coordFromScreen(p);
         let dx = c2.x - c1.x, dy = c2.y - c1.y;
@@ -764,6 +798,13 @@ const GraphEditor = ({
           const [draggedId] = selectedNodes;
           const centre = uiState.prevGraph.node(draggedId)!.coord.shift(dx, dy);
           const drop = dropCandidate(draggedId, centre, c1.shift(dx, dy));
+          // Include the offer to fuse or pass through before interpreting
+          // backtracking over a target as a request to split.
+          if (rules.has("fusion") && uiState.prevGraph.isSpider(draggedId) &&
+              shaken(event, drop ? "drop" : "spider")) {
+            beginSplit(uiState.prevGraph, draggedId);
+            return;
+          }
           pendingDrop.current = drop;
           updateUIState({ drop });
         }
@@ -1220,11 +1261,7 @@ const GraphEditor = ({
       }
       case "zxonline.gui.zoomOut": {
         const coords = sceneCoords.zoomOut();
-        const viewport = document.getElementById("graph-editor-viewport")!;
-        if (
-          coords.screenWidth >= viewport.clientWidth &&
-          coords.screenHeight >= viewport.clientHeight
-        ) {
+        if (coversViewport(coords, fit)) {
           updateSceneCoords(coords);
         }
         break;
@@ -1319,11 +1356,7 @@ const GraphEditor = ({
         delta = -1;
       }
       const coords = sceneCoords.setZoom(sceneCoords.zoom + delta);
-      const viewport = document.getElementById("graph-editor-viewport")!;
-      if (
-        coords.screenWidth >= viewport.clientWidth &&
-        coords.screenHeight >= viewport.clientHeight
-      ) {
+      if (coversViewport(coords, fit)) {
         updateSceneCoords(coords, mousePositionToCoord(event));
       }
     }
@@ -1355,7 +1388,7 @@ const GraphEditor = ({
   return (
     <div
       id="graph-editor-viewport"
-      aria-busy={!!animationFrame}
+      aria-busy={!!animationFrame || rescaling}
       ref={board}
       class={fit ? "frame fitted" : "frame"}
       style={{
@@ -1368,9 +1401,11 @@ const GraphEditor = ({
     >
       <svg
         id="graph-editor"
+        viewBox={fit ? `0 0 ${sceneCoords.screenWidth} ${sceneCoords.screenHeight}` : undefined}
         style={{
-          height: `${sceneCoords.screenHeight}px`,
-          width: `${sceneCoords.screenWidth}px`,
+          height: fit ? "100%" : `${sceneCoords.screenHeight}px`,
+          width: fit ? "100%" : `${sceneCoords.screenWidth}px`,
+          display: "block",
           backgroundColor: enabled ? "white" : "#eeeeee",
           outline: "none",
           touchAction: "none",

@@ -88,6 +88,25 @@ h2 {
   grid-auto-rows: max-content;
 }
 
+.finish-slide.is-active {
+  container-type: size;
+  place-content: center;
+  grid-template-columns: 100%;
+  justify-items: center;
+  gap: clamp(16px, 3vh, 28px);
+}
+
+.finish-slide .course-finish {
+  margin: 0;
+  width: min(100%, 660px);
+  width: min(100%, 660px, max(200px, (100cqh - 76px) * 560 / 232));
+}
+
+#more-exercises-button {
+  padding: 10px 22px;
+  font-size: 18px;
+}
+
 .slide p {
   max-width: 900px;
 }
@@ -168,12 +187,15 @@ img {
   width: 100%;
 }
 
-/* The editor alone sizes the second row. Its goal occupies exactly the
-   same cell, so comparing the two never recentres a live drawing. */
+/* Give the question its own space. The board and goal fill the same
+   remaining row in a single layout, including when the window resizes. */
+.slide.exercise:has(.is-canvas-open) {
+  grid-template-rows: auto auto minmax(226px, 1fr);
+}
 .zx-exercise-stage.is-canvas-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-rows: 0 minmax(0, 1fr);
 }
 .is-canvas-open .zx-goal-panel { display: contents; }
 .is-canvas-open .zx-canvas-embed-shell,
@@ -226,7 +248,6 @@ img {
 .zx-canvas-embed-shell {
   position: relative;
   width: 100%;
-  height: var(--exercise-canvas-height, min(62vh, 560px));
   min-height: 220px;
   padding: 0;
   overflow: hidden;
@@ -308,7 +329,8 @@ button:focus-visible {
   box-shadow: 0 0 0 3px rgba(15, 136, 110, 0.18);
 }
 
-#next-button:not(:disabled) {
+#next-button:not(:disabled),
+#more-exercises-button {
   box-shadow: 0 8px 20px rgba(15, 136, 110, 0.18);
 }
 
@@ -362,11 +384,6 @@ button:focus-visible {
 
   img {
     max-height: var(--slide-image-max-height, 48vh);
-  }
-
-  .zx-canvas-embed-shell {
-    height: var(--exercise-canvas-height, 54vh);
-    min-height: 220px;
   }
 
   .deck-controls {
@@ -423,19 +440,24 @@ button:focus-visible {
   .is-canvas-open :is(.zx-canvas-embed-shell, .zx-goal-canvas) { margin-top: 6px; }
 }
 
-@media (min-width: 761px) and (min-height: 680px) {
-  .deck:has(.is-active .is-canvas-open) { padding-block: 18px; }
+@media (min-width: 600px) {
+  .deck:has(.is-active .is-canvas-open) {
+    --room: clamp(0px, min(5vw - 30px, 4dvh - 22px), 8px);
+    padding-block: calc(10px + var(--room));
+  }
   .deck:has(.is-active .is-canvas-open) .deck-header {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
-    padding-bottom: 14px;
+    padding-bottom: calc(8px + .75 * var(--room));
   }
-  .deck:has(.is-active .is-canvas-open) h1 { font-size: 30px; }
-  .deck:has(.is-active .is-canvas-open) .site-nav { gap: 22px; }
-  .deck:has(.is-active .is-canvas-open) .deck-controls { padding-top: 14px; }
-  .slide.exercise:has(.is-canvas-open) { padding-block: 16px; }
-  .slide.exercise:has(.is-canvas-open) :is(h2,p) { margin-bottom: 10px; }
-  [data-zx-exercise].is-canvas-open .zx-open-canvas { top: 16px; }
+  .deck:has(.is-active .is-canvas-open) h1 { font-size: calc(22px + var(--room)); }
+  .deck:has(.is-active .is-canvas-open) .site-nav { gap: calc(12px + 1.25 * var(--room)); }
+  .deck:has(.is-active .is-canvas-open) .deck-controls { padding-top: calc(8px + .75 * var(--room)); }
+  .slide.exercise:has(.is-canvas-open) {
+    padding-block: calc(8px + var(--room));
+  }
+  .slide.exercise:has(.is-canvas-open) :is(h2,p) { margin-bottom: calc(6px + .5 * var(--room)); }
+  [data-zx-exercise].is-canvas-open .zx-open-canvas { top: calc(8px + var(--room)); }
 }
 
 /* Leave room to see the wires and turn wedges on short screens. */

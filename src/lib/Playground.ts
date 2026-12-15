@@ -1,7 +1,8 @@
 import { Coord, EdgeData, NodeData, ZXNodeType } from "./Data";
 import Graph from "./Graph";
 import { distToSegment, SPIDER_DIAMETER } from "./geometry";
-import { nearestOnWire, wireCurve, wireLanes, wireTangents } from "./WireShape";
+import { nearestOnWire, wireCurve, wireLanes, wirePolyline, wireTangents } from "./WireShape";
+import { wireSpans } from "../../website/wire-geometry.js";
 
 export type Stamp = { type: ZXNodeType.Z | ZXNodeType.X | ZXNodeType.Hadamard } | { phase: [number, number] };
 export type Placement = {
@@ -13,22 +14,44 @@ export type Placement = {
 const distance = (a: Coord, b: Coord) => Math.hypot(a.x - b.x, a.y - b.y);
 const dot = (g: Graph, type: ZXNodeType, at: Coord) =>
   g.addNodeWithData(new NodeData().setType(type).setId(g.freshNodeId).setCoord(at));
-const join = (g: Graph, a: number, b: number, points: Coord[] = []) =>
-  g.addEdgeWithData(new EdgeData().setId(g.freshEdgeId).setSource(a).setTarget(b).setPoints(points));
+function join(g: Graph, a: number, b: number, points: Coord[] = []) {
+  let wire = new EdgeData().setId(g.freshEdgeId).setSource(a).setTarget(b).setPoints(points);
+  const source = g.node(a)!, target = g.node(b)!;
+  if (points.length && source.type !== ZXNodeType.Hadamard && target.type !== ZXNodeType.Hadamard &&
+      !(a === b && points.length === 1)) {
+    // Let a drawn arc leave a loose end at its own angle. Controls are
+    // not pins, and releasing the pins restores normal circuit routing.
+    const path = [source.coord];
+    for (const [,p,q,r] of penSpans([source.coord,...points,target.coord])) {
+      path.push(new Coord(...p),new Coord(...q),new Coord(...r));
+    }
+    wire = wire.setGuide({path});
+  }
+  return g.addEdgeWithData(wire);
+}
+
+function penSpans(points: Coord[]) {
+  const xy = points.map((p): [number,number] => [p.x,p.y]);
+  const end = points.length - 1;
+  if (end < 3 || distance(points[0],points[end]) > .25*distance(points[0],points[1])) return wireSpans(xy);
+  // Continue the tangent through the start of a round loop.
+  const dx = (points[1].x-points[end-1].x)/2, dy = (points[1].y-points[end-1].y)/2;
+  return wireSpans(xy, {derivative: [dx,dy]}, {derivative: [-dx,-dy]});
+}
 
 // Sample by travelled distance. A pause, a slow stylus and a fast mouse
 // should all leave the same number of bends on the same stroke.
-function resample(path: Coord[], step: number) {
+function resample(path: Coord[], length: number, steps: number) {
   const out = [path[0]];
-  let remaining = step;
+  let travelled = 0;
   for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i], length = distance(a, b);
-    if (!length) continue;
-    while (remaining < length) {
-      out.push(a.shift((b.x-a.x)*remaining/length, (b.y-a.y)*remaining/length));
-      remaining += step;
+    const a = path[i - 1], b = path[i], span = distance(a,b);
+    if (!span) continue;
+    while (out.length < steps && length*out.length/steps <= travelled+span) {
+      const f = (length*out.length/steps - travelled) / span;
+      out.push(a.shift((b.x-a.x)*f, (b.y-a.y)*f));
     }
-    remaining -= length;
+    travelled += span;
   }
   out.push(path[path.length-1]);
   return out.map((p,i) => {
@@ -38,28 +61,37 @@ function resample(path: Coord[], step: number) {
   });
 }
 
-// Keep intentional changes of direction, in drawing order. Discard small
-// deviations from a straight line before looking for finer details. The
-// resulting points are ordinary pins, so they can be pulled or shaken out.
+// One broad sweep should need one pin. Fit the same smooth spans we draw,
+// adding a pin only at a turn the current curve actually misses. Compare
+// each part of the stroke in order, even when it loops back over itself.
 export function penBends(path: Coord[], scale: number): Coord[] {
   if (path.length < 3) return [];
   const length = path.slice(1).reduce((sum,p,i) => sum + distance(p,path[i]),0);
-  const sample = resample(path, Math.max(4/scale, length/320));
-  const coarse = Math.max(7, Math.min(14, length*scale*.043)) / scale;
-  const pins: Coord[] = [];
-  function trace(start: number, end: number, tolerance: number) {
-    let peak = -1, error = tolerance;
-    for (let k=start+2; k<=end-2; k++) {
-      const d = distToSegment(sample[k],sample[start],sample[end]);
-      if (d > error) { peak = k; error = d; }
+  const tolerance = Math.max(9, Math.min(18, length*scale*.045)) / scale;
+  const steps = Math.min(180, Math.max(1, Math.ceil(length / (.72*tolerance))));
+  const sample = resample(path, length, steps);
+  const pins = [0, sample.length-1];
+  for (;;) {
+    const spans = penSpans(pins.map(i => sample[i]));
+    let peak = -1, insert = 0, error = tolerance;
+    for (let i=0; i<spans.length; i++) {
+      const start = pins[i], end = pins[i+1];
+      if (end-start < 4) continue;
+      // Measure the first bend against the chord, without the automatic
+      // easing at the ends of a diagonal wire.
+      const curve = pins.length === 2 ? [sample[start], sample[end]]
+        : wirePolyline(spans[i].map(([x,y]) => new Coord(x,y)), 10);
+      for (let k=start+2; k<=end-2; k++) {
+        let d = Infinity;
+        for (let j=1; j<curve.length && d>error; j++) {
+          d = Math.min(d, distToSegment(sample[k], curve[j-1], curve[j]));
+        }
+        if (d > error) { peak=k; insert=i+1; error=d; }
+      }
     }
-    if (peak < 0) return;
-    trace(start,peak,coarse*.68);
-    pins.push(sample[peak]);
-    trace(peak,end,coarse*.68);
+    if (peak < 0) return pins.slice(1,-1).map(i => sample[i]);
+    pins.splice(insert,0,peak);
   }
-  trace(0,sample.length-1,coarse);
-  return pins;
 }
 
 // A pen stroke is one edit, including both of its endpoints. An existing

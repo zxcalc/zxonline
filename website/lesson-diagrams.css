@@ -1,3 +1,14 @@
+.course-finish {
+  width: min(100%, 580px);
+  aspect-ratio: 560 / 232;
+  margin: 0 auto 24px;
+  scroll-margin-block: 20vh;
+  color: var(--zx-accent-dark);
+  font: 700 44px/1 "Quicksand", "Open Sans", sans-serif;
+}
+.course-finish svg { display: block; width: 100%; }
+.course-finish:not(.is-earned) { filter: grayscale(1); opacity: .38; }
+
 .lesson-diagram { display:block; width:100%; max-width:720px; max-height:380px; margin:0 auto; overflow:visible; }
 .lesson-art { width:100%; min-width:0; }
 .lesson-art .lesson-rule { display:block; width:100%; margin:0; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; color:inherit; line-height:0; }

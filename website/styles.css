@@ -137,17 +137,6 @@ a {
   border-top: 1px solid var(--zx-rule);
 }
 
-.course-finish {
-  width: min(100%, 580px);
-  aspect-ratio: 560 / 232;
-  margin: 0 auto 24px;
-  scroll-margin-block: 20vh;
-  color: var(--zx-accent-dark);
-  font: 700 44px/1 "Quicksand", "Open Sans", sans-serif;
-}
-.course-finish svg { display: block; width: 100%; }
-.course-finish:not(.is-earned) { filter: grayscale(1); opacity: .38; }
-
 table {
   width: 100%;
   margin: 0 0 24px;

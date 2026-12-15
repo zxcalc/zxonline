@@ -15,7 +15,7 @@ async function check() {
     await page.goto(base);
     await page.getByText('Unlock all', {exact:true}).click();
     await page.goto(base + 'slides.html');
-    const slides = await page.locator('.slide').evaluateAll(xs =>
+    const slides = await page.locator('.slide:not(.finish-slide)').evaluateAll(xs =>
       xs.map((x,i) => [i, x.querySelector('[data-lesson-id]')?.dataset.lessonId]).filter(([,id]) => id));
     assert.equal(slides.length,15);
     for (const [index,id] of slides) {

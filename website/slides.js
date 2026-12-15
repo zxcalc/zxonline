@@ -1,4 +1,10 @@
 const slides = Array.from(document.querySelectorAll(".slide"));
+// The celebration has its own address. Keep existing bonus links and saved
+// progress numbered by lesson, even though Next and Back visit it in between.
+const finishSlide = document.querySelector(".finish-slide");
+const finishIndex = slides.indexOf(finishSlide);
+const numberedSlides = slides.filter(slide => slide !== finishSlide);
+const moreButton = document.querySelector("#more-exercises-button");
 const deck = document.querySelector(".deck");
 const header = document.querySelector(".deck-header");
 const controls = document.querySelector(".deck-controls");
@@ -26,36 +32,31 @@ let activeIndex = initialActiveIndex();
 
 function readMaxUnlockedSlide() {
   const value = Number(window.localStorage.getItem(slideProgressKey));
-  return Number.isFinite(value) && value >= 0 ? Math.min(value, slides.length - 1) : 0;
+  return Number.isInteger(value) && value >= 0 ? Math.min(value, numberedSlides.length - 1) : 0;
 }
 
 function writeMaxUnlockedSlide(index) {
-  const maxUnlocked = Math.max(readMaxUnlockedSlide(), index);
+  if (index === finishIndex) return;
+  const maxUnlocked = Math.max(readMaxUnlockedSlide(), numberedSlides.indexOf(slides[index]));
   window.localStorage.setItem(slideProgressKey, String(maxUnlocked));
 }
 
-function slideIndexFromHash() {
-  const match = window.location.hash.match(/^#slide-(\d+)$/);
-  if (!match) {
-    return undefined;
-  }
-
-  return Number(match[1]);
+function lastAccessibleIndex() {
+  if (allSlidesUnlocked()) return slides.length - 1;
+  const index = slides.indexOf(numberedSlides[readMaxUnlockedSlide()]);
+  if (index === finishIndex - 1 && document.querySelector(".course-finish").classList.contains("is-earned")) return finishIndex;
+  return index;
 }
 
 function initialActiveIndex() {
-  const requestedIndex = slideIndexFromHash();
-
-  if (requestedIndex === undefined) {
-    return 0;
-  }
-
-  const maxUnlocked = allSlidesUnlocked() ? slides.length - 1 : readMaxUnlockedSlide();
-  return Math.max(0, Math.min(requestedIndex, maxUnlocked, slides.length - 1));
+  const match = window.location.hash.match(/^#slide-(\d+)$/);
+  const number = Math.min(Number(match?.[1] ?? 0), numberedSlides.length - 1);
+  const requested = window.location.hash === "#congrats" ? finishIndex : slides.indexOf(numberedSlides[number]);
+  return Math.min(requested, lastAccessibleIndex());
 }
 
 function updateSlideHash() {
-  const nextHash = `#slide-${activeIndex}`;
+  const nextHash = activeIndex === finishIndex ? "#congrats" : `#slide-${numberedSlides.indexOf(slides[activeIndex])}`;
 
   if (window.location.hash === nextHash) {
     return;
@@ -163,19 +164,18 @@ function activeSlideIsFinal() {
 
 function sizeImagesToSlide() {
   const activeSlide = slides[activeIndex];
-  const images = Array.from(activeSlide.querySelectorAll("img, .lesson-art, .book-pair")).filter(image => !image.closest("[hidden]"));
-  const rows = [...new Set(images.map(image => image.closest(".fusion-art-row") || image))];
-  const canvasShell = activeExercise()?.querySelector(".zx-canvas-embed-shell");
-  const canvasVisible = canvasShell && !canvasShell.hidden;
-
-  if (images.length === 0 && !canvasVisible) {
-    return;
-  }
-
-  images.forEach((image) => {
+  const artwork = Array.from(activeSlide.querySelectorAll("img, .lesson-art, .book-pair"));
+  // Clear preview sizes even while the goal is hidden. The editor and
+  // its goal overlay will both fill the same remaining grid row.
+  artwork.forEach((image) => {
     image.style.removeProperty("max-height");
     image.style.removeProperty("--lesson-asset-max-height");
   });
+  const canvasShell = activeExercise()?.querySelector(".zx-canvas-embed-shell");
+  if (canvasShell && !canvasShell.hidden) return;
+  const images = artwork.filter(image => !image.closest("[hidden]"));
+  if (!images.length) return;
+  const rows = [...new Set(images.map(image => image.closest(".fusion-art-row") || image))];
 
   const deckStyle = getComputedStyle(deck);
   const slideStyle = getComputedStyle(activeSlide);
@@ -187,17 +187,6 @@ function sizeImagesToSlide() {
     parseFloat(deckStyle.paddingBottom) -
     parseFloat(slideStyle.paddingTop) -
     parseFloat(slideStyle.paddingBottom);
-
-  if (canvasVisible) {
-    const overhead = Array.from(activeSlide.children).reduce((height, child) => {
-      const style = getComputedStyle(child);
-      return height + child.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
-    }, 0) - canvasShell.offsetHeight;
-    activeSlide.style.setProperty("--exercise-canvas-height", `${Math.max(220, Math.floor(usableHeight - overhead - 8))}px`);
-    // See Goal shares the board's grid cell. It has no separate height budget.
-    return;
-  }
-  if (!images.length) return;
 
   let nonImageHeight = 0;
 
@@ -245,6 +234,7 @@ function renderSlide(options = {}) {
 
   backButton.hidden = activeIndex === 0;
   backButton.disabled = activeIndex === 0;
+  nextButton.hidden = activeIndex === finishIndex;
   nextButton.disabled = nextDisabled;
   nextButton.textContent = nextOpensExercise ? "OK" : nextFinishesDeck ? "Done!" : "Next";
   nextButton.classList.toggle("is-exercise-open-action", nextOpensExercise);
@@ -266,7 +256,7 @@ backButton.addEventListener("click", () => {
   renderSlide();
 });
 
-nextButton.addEventListener("click", () => {
+function advance() {
   if (nextButton.classList.contains("is-deck-done-action")) {
     window.location.href = document.querySelector(".deck-controls a").href;
     return;
@@ -281,7 +271,12 @@ nextButton.addEventListener("click", () => {
 
   activeIndex = Math.min(slides.length - 1, activeIndex + 1);
   renderSlide();
-});
+  if (activeIndex === finishIndex) moreButton.focus({ preventScroll: true });
+  if (activeIndex === finishIndex + 1) nextButton.focus({ preventScroll: true });
+}
+
+nextButton.addEventListener("click", advance);
+moreButton.addEventListener("click", advance);
 
 window.addEventListener("resize", sizeImagesToSlide);
 window.addEventListener("load", sizeImagesToSlide);
@@ -299,7 +294,7 @@ window.addEventListener("zx-exercise-resolved", (event) => {
 });
 window.addEventListener("zx-progress-changed", () => {
   if (!allSlidesUnlocked() && readMaxUnlockedSlide() === 0) celebratedExercises.clear();
-  if (!allSlidesUnlocked()) activeIndex = Math.min(activeIndex, readMaxUnlockedSlide());
+  activeIndex = Math.min(activeIndex, lastAccessibleIndex());
   renderSlide({ syncProgress: true });
 });
 

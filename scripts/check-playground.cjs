@@ -113,7 +113,7 @@ const centre = async locator => {
     await stroke(line(pt(.06,.81),pt(.94,.81),34).map(([x,y],i)=>[x,y+Math.sin(4*Math.PI*i/34)*box.height*.113]));
     await counts(6,4,'free wire makes two boundaries');
     const pins = (await d(3)).split(' C').length-2;
-    assert.ok(pins>=4 && pins<=16,'keep the waves with a few bends, got '+pins);
+    assert.equal(pins,4,'one pin per deliberate crest or trough');
     await save('waves');
     await undo();await counts(4,3,'one undo removes stroke and both endpoints');
     await click(button('Redo'));await counts(6,4,'redo stroke');
@@ -126,6 +126,12 @@ const centre = async locator => {
     await save('example');
     await reset();
     await pen();
+    await stroke(line(pt(.08,.64),pt(.92,.64),45).map(([x,y],i)=>
+      [x,y-Math.sin(Math.PI*i/45)*box.height*.19+Math.sin(i*2.6)*4]));
+    await counts(2,1,'freehand arch');
+    assert.equal((await d(0)).split(' C').length-2,1,'one broad sweep leaves just one bend');
+    await save('arch');
+    await undo();
     await drag(a,b);
     await counts(2,1,'blank to blank');
     await drag(b,pt(.9,.2));
@@ -226,6 +232,13 @@ const centre = async locator => {
     await counts(2,1,'shake near a neighbour, then cancel');
     assert.equal(await turn(0),1/8);
     assert.equal(await turn(1),.5);
+    for (const xs of [[0,27,12,38,56],[0,60,41,61,46,57,56]]) {
+      await stroke(xs.map(x=>plus(left,x,0)));
+      assert.equal(await split.count(),0,'correcting a drop must not split the spider');
+      await counts(1,0,'corrected drop still fuses');
+      assert.equal(await turn(0),.625);
+      await undo(); await counts(2,1,'undo corrected fusion');
+    }
     if(!touch){
       await stroke([left]);
       await p.keyboard.press('s');

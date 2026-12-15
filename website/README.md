@@ -2,7 +2,7 @@
 
 [Overview](https://zxsketch.com/ZXOnline/) · [Learn](https://zxsketch.com/ZXOnline/slides.html) · [Playground](https://zxsketch.com/ZXOnline/playground.html)
 
-Learn has 26 slides. Ten exercises introduce the rules, followed by five bonus exercises at slide indices 21–25. The editor and Overview use the same diagrams.
+Learn has 26 numbered slides and a celebration between the final proof and the bonus exercises. Ten exercises introduce the rules, followed by five bonus exercises at slide indices 21–25. The editor and Overview use the same diagrams.
 
 ## Run locally
 
@@ -32,7 +32,7 @@ The editor checks the colours, phases, connectivity, wire multiplicities and ord
 
 The section 2 Spider Fusion exercise uses the same starting diagram for the preview and editor. One wire connects the green and red groups. Four fusions reach the one-wire goal in any order. The illustrative pair adds 15/32 and 1/8 of a turn. The exercise uses six different initial fractions that add up to two full turns on green and one on red, leaving both spiders blank. Leg Chop first becomes available in section 5.
 
-Navigation progress persists in local browser storage for that origin. **Unlock all** synchronizes Overview and already-open Learn tabs and permits skipping exercises without marking them solved or firing confetti. Finishing the ten main exercises lights up **Congrats!!** between the final proof and Bonus Exercises. **See Overview** then links back to the celebration. **Start over** resets navigation, credit and attempts in those tabs. Reloading discards in-memory attempts.
+Navigation progress persists in local browser storage for that origin. **Unlock all** synchronizes Overview and already-open Learn tabs and permits skipping exercises without marking them solved or firing confetti. Solving the Final Exercise lights up **Congrats!!** on Overview and on the next Learn slide. **Do more exercises?** continues to the bonus exercises. **Start over** resets navigation, credit and attempts in those tabs. Reloading discards in-memory attempts.
 
 ## Verification
 
@@ -49,6 +49,8 @@ node scripts/check-playground.cjs --webkit
 node scripts/check-goals.cjs
 node scripts/check-goals.cjs --webkit
 node scripts/check-loading.cjs
+node scripts/check-framing.cjs
+node scripts/check-framing.cjs --webkit
 ```
 
 Both course runs start with empty storage and use pointer gestures and the visible controls to finish. `--detours` tries wrong turns in the two hardest main exercises, follows a hint back and checks Undo. `--pins` verifies that a spider can take the place of a pin.
@@ -77,7 +79,7 @@ Drag a wedge onto a spider in Playground to add its turn. Dragging two quarter t
 
 Drag a green spider, red spider or Hadamard from the palette. Drop it onto a wire to insert it. A box dropped on blank paper brings two short wire ends.
 
-Select the pen nib or press **P** to draw. A stroke can start or finish at a spider, a loose end or anywhere on the page. Drawing on blank paper creates a wire with two boundary points. Small wobbles disappear and deliberate bends remain as editable pins. Tap the nib again or press Escape to go back to the exercise gestures, including cuts and loops. Shift-drag selects a group.
+Select the pen nib or press **P** to draw. A stroke can start or finish at a spider, a loose end or anywhere on the page. Drawing on blank paper creates a wire with two boundary points. The editor fits the natural curve of a stroke, keeping deliberate bends as a few editable pins. Tap the nib again or press Escape to go back to the exercise gestures, including cuts and loops. Shift-drag selects a group.
 
 ## Gestures
 
@@ -96,7 +98,7 @@ The allowed rules are named under the diagram, and the one just used lights up.
 | Double-tap a spider | Colour change, Identity (removing it) |
 | Double-tap a wire | Add a green or red identity or two boxes. Near a pin, a new spider replaces the dot and keeps the arc. |
 | Draw a line across doubled wires | Leg chop, for every doubled pair the line crosses |
-| Shake a spider, or select it and press **S** | Tap a wire to switch spiders, or drag it onto a spider. Tap either spider to give it a quarter turn from the other. **Split** applies the preview in one move. Tap anywhere else, press Escape or choose **Cancel** to leave the diagram alone. Movable wires have a grey outline and sway towards the other spider. Reduced motion keeps the outline steady. |
+| Shake a spider back and forth around its starting point, or select it and press **S** | Tap a wire to switch spiders, or drag it onto a spider. Tap either spider to give it a quarter turn from the other. **Split** applies the preview in one move. Tap anywhere else, press Escape or choose **Cancel** to leave the diagram alone. Movable wires have a grey outline and sway towards the other spider. Reduced motion keeps the outline steady. |
 | Draw a line through a Z and an X spider | Leg chop backwards |
 | Draw a loop around spiders | Square popping, reverse Bialgebra or reverse Copy. The same crossing check applies. |
 | Drag a wire and hold it still | Let go when the pushpin appears. It fades, leaving the bend in place. Hover over the wire to see its pins as dots. |

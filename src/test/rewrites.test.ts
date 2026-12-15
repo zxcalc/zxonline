@@ -15,6 +15,63 @@ import { drawWire, penBends, placeStamp } from "../lib/Playground";
 import { carryBends, curveForEdge, drawingBounds, fusionLanes, nearestOnWire, wireCurve, wireLanes, wirePointAt } from "../lib/WireShape";
 import { splitScene, splitView, swayWire } from "../gui/SplitView";
 import { createShakeDetector } from "../lib/shakeDetector";
+import SceneCoords from "../lib/SceneCoords";
+
+describe("Fitting a changing board", () => {
+  it("keeps an off-centre diagram centred and hit testing exact at fractional zoom", () => {
+    const centre = new Coord(-2.45, 1.15), point = new Coord(.7, -1.6);
+    for (const scale of [32, 48.36, 63.92, 68.71]) {
+      const view = SceneCoords.fitted(1078, 407, centre, scale);
+      const p = view.coordToScreen(centre);
+      assert.closeTo(p.x, 539, 1e-8);
+      assert.closeTo(p.y, 203.5, 1e-8);
+      assert.closeTo(view.screenWidth, 1078, 1e-8);
+      assert.closeTo(view.screenHeight, 407, 1e-8);
+      const hit = view.coordFromScreen(view.coordToScreen(point));
+      assert.closeTo(hit.x, point.x, 1e-8);
+      assert.closeTo(hit.y, point.y, 1e-8);
+    }
+  });
+});
+
+describe("Shaking a spider", () => {
+  function detects(points: number[][], contact = Infinity) {
+    const gesture = createShakeDetector();
+    return points.some(([x,y,t],i) => gesture.sample(x, y, t ?? i*35, x >= contact ? "drop" : "spider"));
+  }
+
+  it("recognises a short shake on any axis, even if one swing brushes another spider", () => {
+    for (const angle of [0, .4, Math.PI/2, 2.6, -1.2]) {
+      for (const steps of [1, 4, 16]) {
+        const path = Array.from({length:3*steps+1},(_,i) => {
+          const d = 11*(1-Math.abs((i % (2*steps))/steps-1));
+          return [d*Math.cos(angle), d*Math.sin(angle), 190*i/steps];
+        });
+        assert.isTrue(detects(path));
+      }
+    }
+    assert.isTrue(detects([[0,0],[20,1],[-15,-2],[19,2]],16));
+    assert.isTrue(detects([[0,0],[12,13],[-10,-9],[11,12]],10));
+  });
+
+  it("favours steering over splitting during corrections on the way to and over a target", () => {
+    for (const path of [
+      [[0,0],[115,1],[95,0],[145,1]],
+      [[0,0],[28,0],[15,0],[27,0],[54,0]],
+      [[0,0],[82,12],[59,27],[84,34]],
+      [[0,0],[54,0],[34,1],[55,0],[35,2],[54,0]],
+      [[0,0],[15,22],[38,25],[22,27],[37,23]],
+    ]) assert.isFalse(detects(path,25));
+    // Same short oscillation, with and without an offer to drop.
+    const correction = [[0,0],[22,0],[1,0],[21,0]];
+    assert.isTrue(detects(correction));
+    assert.isFalse(detects(correction,19));
+  });
+
+  it("lets a student pause and shake in a new place", () => {
+    assert.isTrue(detects([[0,0,0],[120,0,80],[139,0,580],[105,0,690],[123,0,850]],110));
+  });
+});
 
 describe("Wiggling a wire", () => {
   it("picks up two small reversals, including slow, finely sampled diagonal strokes", () => {
@@ -194,16 +251,41 @@ describe("Playground pen and palette", () => {
         new Coord(300*i/steps/scale, y(i/steps)/scale));
       assert.isEmpty(penBends(stroke(t => 3*Math.sin(t*90)),scale));
       const arc = penBends(stroke(t => 45*Math.sin(Math.PI*t)),scale);
-      assert.isAtLeast(arc.length,1);
-      assert.isAtMost(arc.length,5);
+      assert.lengthOf(arc,1);
       assert.isAbove(Math.max(...arc.map(p => p.y*scale)),40);
       const wave = penBends(stroke(t => 37*Math.sin(4*Math.PI*t)),scale);
-      assert.isAtLeast(wave.length,4);
-      assert.isAtMost(wave.length,12);
+      assert.lengthOf(wave,4);
       for (let k=0;k<4;k++) {
         assert.isTrue(wave.some(p => Math.floor(p.x*scale/75) === k && (-1)**k*p.y*scale > 31));
       }
     }
+  });
+
+  it("recognises a broad arch and a long wave despite fine, uneven pen marks", () => {
+    const stroke = (cycles: number) => Array.from({length:201}, (_,i) => {
+      const t = i/200;
+      return new Coord(730*t, 60*Math.sin(Math.PI*cycles*t)+3*Math.sin(t*83)+6*Math.sin(t*142));
+    });
+    for (const cycles of [1,2,4]) {
+      const path = stroke(cycles);
+      for (const points of [path, [...path].reverse()]) {
+        const pins = penBends(points,1);
+        assert.lengthOf(pins,cycles);
+        assert.isTrue(pins.every(p => Math.abs(p.y) > 46));
+      }
+    }
+  });
+
+  it("keeps a deliberate loop and its crossing in drawing order", () => {
+    const path = Array.from({length:181}, (_,i) => {
+      const a = i/180 * Math.PI*2;
+      return new Coord((330*i/180+130*Math.sin(a))/64,95*Math.cos(a)/64);
+    });
+    const drawn = drawWire(new Graph(),path,64);
+    const bends = drawn.edges[0].points;
+    assert.isAtMost(bends.length,6);
+    assert.isTrue(bends.some((p,i) => i && p.x < bends[i-1].x));
+    assert.isBelow(Math.min(...bends.map(p=>p.y))*64,-83);
   });
 
   it("continues two loose ends in stroke order without leaving internal boundaries", () => {

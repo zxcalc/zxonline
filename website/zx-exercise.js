@@ -6,17 +6,18 @@
   // Unlock all is a navigation shortcut. Only a verified completion from
   // the actual exercise frame earns credit. Separate keys work across tabs.
   const SOLVED_KEY = "zx-online:solved:";
+  const finalExercise = "image-022";
   const mainExercises = [
     "image-003", "image-006", "image-008", "image-011", "image-013",
-    "image-015", "image-017", "image-019", "image-021", "image-022",
+    "image-015", "image-017", "image-019", "image-021", finalExercise,
   ];
 
   function syncFinish() {
-    const earned = mainExercises.every(id => window.localStorage.getItem(SOLVED_KEY + id) === "true");
+    const earned = window.localStorage.getItem(SOLVED_KEY + finalExercise) === "true";
     const finish = document.querySelector(".course-finish");
     if (finish) {
       finish.classList.toggle("is-earned", earned);
-      finish.setAttribute("aria-label", earned ? "Congrats!! All ten main exercises complete." : "Finish the ten main exercises to celebrate.");
+      finish.setAttribute("aria-label", earned ? "Congrats!! You finished the final exercise." : "Complete the final exercise to celebrate.");
     }
     const overview = document.querySelector(".deck-controls a");
     if (overview) overview.href = earned ? "index.html#congrats" : "index.html";
