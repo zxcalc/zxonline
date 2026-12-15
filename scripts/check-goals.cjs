@@ -76,6 +76,7 @@ async function goals(page) {
     const errors = [];
     page.on('pageerror',e=>errors.push(e.message));
     page.setDefaultTimeout(8000);
+    page.setDefaultNavigationTimeout(30000);
     await goals(page);
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }

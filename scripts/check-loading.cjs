@@ -8,6 +8,7 @@ async function check() {
   try {
     const page = await browser.newPage({viewport: {width:1280, height:800}});
     page.setDefaultTimeout(10000);
+    page.setDefaultNavigationTimeout(30000);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
@@ -30,6 +31,7 @@ async function check() {
     assert.deepEqual(errors,[]);
     const slow = await browser.newPage();
     slow.setDefaultTimeout(10000);
+    slow.setDefaultNavigationTimeout(30000);
     let reads = 0;
     const book = Promise.withResolvers();
     await slow.route('**/course/graphs.json', async route => {
@@ -57,6 +59,7 @@ async function check() {
 
     const retry = await browser.newPage();
     retry.setDefaultTimeout(10000);
+    retry.setDefaultNavigationTimeout(30000);
     await retry.route('**/course/graphs.json', route => route.fulfill({status:503}), {times:1});
     await retry.goto(base);
     await retry.locator('.zx-load-retry').first().click();

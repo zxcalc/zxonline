@@ -21,6 +21,7 @@ const centre = async locator => {
   const errors = [];
   p.on('pageerror',e=>errors.push(e.message));
   p.setDefaultTimeout(7000);
+  p.setDefaultNavigationTimeout(30000);
   const session = touch ? await p.context().newCDPSession(p) : null;
   const save = async name => {
     if (process.env.PICS) await p.screenshot({path:process.env.PICS+'/'+label+'-play-'+name+'.png'});

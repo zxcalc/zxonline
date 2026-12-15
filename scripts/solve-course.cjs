@@ -563,6 +563,9 @@ async function main() {
   });
   const cd = await p.context().newCDPSession(p);
   p.setDefaultTimeout(4000);
+  // A cold connection to a hosted build may take several seconds. Give
+  // navigation its own budget without relaxing any gesture checks.
+  p.setDefaultNavigationTimeout(30000);
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
   p.on('response', r => {
