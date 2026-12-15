@@ -33,7 +33,7 @@ jobs:
           path: out/site
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.repository.has_pages
     needs: build
     runs-on: ubuntu-latest
     permissions:
