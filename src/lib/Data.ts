@@ -360,10 +360,14 @@ class NodeData extends Data<NodeData> {
   }
 }
 
+// The lesson illustrator's cubic path. Its controls aren't user pins.
+type WireGuide = { path: Coord[]; parallel?: boolean };
+
 class EdgeData extends Data<EdgeData> {
   private _source: number;
   private _target: number;
   private _points: Coord[];
+  private _guide?: WireGuide;
   private _sourceAnchor?: string;
   private _targetAnchor?: string;
   private _edgeNode?: NodeData;
@@ -373,6 +377,7 @@ class EdgeData extends Data<EdgeData> {
     this._source = data?._source ?? -1;
     this._target = data?._target ?? -1;
     this._points = data?._points ?? [];
+    this._guide = data?._guide;
     this._sourceAnchor = data?._sourceAnchor;
     this._targetAnchor = data?._targetAnchor;
     this._edgeNode = data?._edgeNode;
@@ -388,6 +393,7 @@ class EdgeData extends Data<EdgeData> {
       this._source === other._source &&
       this._target === other._target &&
       this._points === other._points &&
+      this._guide === other._guide &&
       this._sourceAnchor === other._sourceAnchor &&
       this._targetAnchor === other._targetAnchor &&
       (this._edgeNode === other._edgeNode ||
@@ -413,6 +419,16 @@ class EdgeData extends Data<EdgeData> {
     return this._points;
   }
 
+  public get guide(): WireGuide | undefined {
+    return this._guide;
+  }
+
+  public setGuide(guide: WireGuide | undefined): EdgeData {
+    const d = new EdgeData(this);
+    d._guide = guide;
+    return d;
+  }
+
   public get sourceAnchor(): string | undefined {
     return this._sourceAnchor;
   }
@@ -427,18 +443,21 @@ class EdgeData extends Data<EdgeData> {
 
   public setSource(source: number): EdgeData {
     const d = new EdgeData(this);
+    if (source !== this._source) d._guide = undefined;
     d._source = source;
     return d;
   }
 
   public setTarget(target: number): EdgeData {
     const d = new EdgeData(this);
+    if (target !== this._target) d._guide = undefined;
     d._target = target;
     return d;
   }
 
   public setPoints(points: Coord[]): EdgeData {
     const d = new EdgeData(this);
+    if (points.length !== this._points.length) d._guide = undefined;
     d._points = points;
     return d;
   }
@@ -462,15 +481,11 @@ class EdgeData extends Data<EdgeData> {
   }
 
   public addPoint(coord: Coord): EdgeData {
-    const d = new EdgeData(this);
-    d._points = [...d._points, coord];
-    return d;
+    return this.setPoints([...this._points, coord]);
   }
 
   public removePoint(index: number): EdgeData {
-    const d = new EdgeData(this);
-    d._points = d._points.filter((_, i) => i !== index);
-    return d;
+    return this.setPoints(this._points.filter((_, i) => i !== index));
   }
 
   public get sourceRef(): string {
@@ -540,6 +555,8 @@ class EdgeData extends Data<EdgeData> {
         this.propertyFloat("in") ?? 0
       );
     [d._source, d._target] = [d._target, d._source];
+    if (d._guide) d._guide = { ...d._guide, path: [...d._guide.path].reverse() };
+    if (d._points.length) d._points = [...d._points].reverse();
     return d;
   }
 }

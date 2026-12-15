@@ -1,8 +1,6 @@
 .lesson-diagram { display:block; width:100%; max-width:720px; max-height:380px; margin:0 auto; overflow:visible; }
 .lesson-art { width:100%; min-width:0; }
 .lesson-art .lesson-rule { display:block; width:100%; margin:0; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; color:inherit; line-height:0; }
-button.lesson-rule, button.lesson-rule:hover, button.lesson-rule:active { display:block; width:100%; margin:0; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; color:inherit; cursor:pointer; line-height:0; }
-button.lesson-rule:focus-visible { outline:2px solid currentColor; outline-offset:5px; }
 .lesson-rule .lesson-diagram { max-height:var(--lesson-asset-max-height,min(48vh,360px)); }
 .lesson-art-pair { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:20px; }
 .lesson-art-pair > span { font:28px/1 "Quicksand","Open Sans",sans-serif; -webkit-text-fill-color:currentColor; }
@@ -38,16 +36,7 @@ button.lesson-rule:focus-visible { outline:2px solid currentColor; outline-offse
   .fusion-art-row .lesson-rule .lesson-diagram { max-height:calc(var(--lesson-asset-max-height,220px) / 2 - 3px); }
 }
 
-:is([data-lesson-art="image-002"], [data-lesson-art="image-016"], [data-lesson-art="image-018"], [data-lesson-art="image-020"]) button.lesson-rule {
-  -webkit-text-fill-color:currentColor;
-}
-.lesson-art button.lesson-rule:has(.wire-replay) > svg {
-  max-height:clamp(80px,calc(var(--lesson-asset-max-height,400px) - 40px),400px);
-}
-.wire-replay { display:block; text-align:center; font:600 16px/1.4 "Open Sans",sans-serif; margin-top:14px; color:var(--zx-accent-dark); }
-button.lesson-rule:hover .wire-replay { text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:640px), (max-height:580px) {
-  .wire-replay { margin-top:8px; font-size:14px; }
   .wire-lesson h2, .wire-lesson p { margin-bottom:5px; }
   .wire-lesson figure { margin-top:6px; }
 }

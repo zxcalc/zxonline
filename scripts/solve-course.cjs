@@ -226,7 +226,12 @@ async function solve(p, cd, i) {
       r = Math.min(x1 - 3, Math.max(...xs) + pad);
     const t = Math.max(y0 + 3, Math.min(...ys) - pad),
       b = Math.min(y1 - 3, Math.max(...ys) + pad);
-    const corners = [[(l + r) / 2, t], [r, t], [r, b], [l, b], [l, t], [(l + r) / 2, t]];
+    // Start in the clearest corner. On a compact board, starting just above
+    // the middle can pick up the top spider or its freshly split neighbour.
+    const corners = [[l, t], [r, t], [r, b], [l, b]];
+    const clearance = ([x, y]) => Math.min(...Object.values(at).map(([u, v]) => Math.hypot(u-x, v-y)));
+    const first = corners.reduce((a,b) => clearance(a) >= clearance(b) ? a : b);
+    corners.push(...corners.splice(0, corners.indexOf(first)), first);
     if (i === 17 || i === 21) {
       const x = (l + r) / 2,
         y = (t + b) / 2;
@@ -384,7 +389,7 @@ async function solve(p, cd, i) {
 
     case 2:
       if (alt) {
-        for (const [k, j] of [[0, 2], [0, 1], [0, 1], [1, 1], [2, 1]]) {
+        for (const [k, j] of [[0, 2], [0, 2], [0, 2], [0, 1], [0, 1], [1, 1], [2, 1]]) {
           const q = await f.locator('#edgeLayer > g > g:first-child path:nth-child(2)').nth(k).evaluate((el, j) => {
             const args = el.getAttribute('d').match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/g).map(Number);
             const pt = new DOMPoint(args[6 * j], args[6 * j + 1]).matrixTransform(el.getScreenCTM());
@@ -464,8 +469,8 @@ async function solve(p, cd, i) {
         await tap(await wire(alt ? 1 : 2, .34), true);
         await choose('Z');
         await settle('insert Z');
-        const w = interp(at[4], at[3], .5);
-        await tap(w, true);
+        // Follow the actual second half of the arch after insertion.
+        await tap(await wire((await edgeCount())-1, .5), true);
         await choose('X');
         await settle('insert X');
         await detour(()=>remove(5), 'Back to the square', /both wires/);

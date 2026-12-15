@@ -246,12 +246,15 @@ export interface LessonSpec {
 // A diagram as the course writes it (website/course/graphs.json and
 // website/original-exercises.js): named boundaries and nodes, positions in a
 // 600 x 400 picture, phases in quarter turns.
+type Cubic = [[number,number], [number,number], [number,number], [number,number]];
+
 export interface DiagramJSON {
   boundaries: string[];
   nodes: { [name: string]: [string, number | string] };
   edges: [string, string][];
   positions: { [name: string]: [number, number] };
   routing?: { [edgeIndex: string]: [number, number][] };
+  curves?: Record<string,Cubic | Cubic[]>;
   viewBox?: number[];
 }
 
@@ -295,6 +298,13 @@ function graphFromJSON(d: Omit<DiagramJSON, "positions"> & Partial<Pick<DiagramJ
     let data = new EdgeData().setId(i).setSource(ids.get(a)!).setTarget(ids.get(b)!);
     const route = d.routing?.[String(i)];
     if (route && route.length > 0) data = data.setPoints(route.map(coord));
+    const path = d.curves?.[i];
+    if (path?.length) {
+      const spans = (typeof path[0][0] === "number" ? [path] : path) as Cubic[];
+      const curve = [coord(spans[0][0]), ...spans.flatMap(span => span.slice(1).map(coord))];
+      const parallel = d.edges.some(([u,v],j) => i!==j && ((a===u && b===v) || (a===v && b===u)));
+      data = data.setGuide({ path: curve, parallel });
+    }
     graph = graph.addEdgeWithData(data);
   });
   return graph;

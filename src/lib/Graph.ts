@@ -1,7 +1,7 @@
 import { NodeData, EdgeData, GraphData, mapEquals, Coord , ZXNodeType } from "./Data";
 import { moveForward, moveBackward, moveToFront, moveToBack } from "./util";
 import { distToSegment } from "./geometry";
-import { crossInside, curveForEdge, nearestOnWire, wirePointAt } from "./WireShape";
+import { crossInside, curveForEdge, nearestOnWire, splitSpan, wirePointAt } from "./WireShape";
 
 class Graph {
   private _graphData: GraphData = new GraphData();
@@ -255,11 +255,17 @@ class Graph {
     const mergedPoints = [...e1Points, node.coord, ...e2Points];
 
     // Create the merged edge, reusing e1's id, from neighbour1 to neighbour2.
-    const mergedEdge = new EdgeData()
+    let mergedEdge = new EdgeData()
       .setId(e1.id)
       .setSource(neighbour1)
       .setTarget(neighbour2)
       .setPoints(mergedPoints);
+    if (e1.guide && e2.guide) {
+      const first = curveForEdge(this,e1.id), second = curveForEdge(this,e2.id);
+      if (!e1PointsForward) first.reverse();
+      if (!e2PointsForward) second.reverse();
+      mergedEdge = mergedEdge.setGuide({ path: [...first, ...second.slice(1)] });
+    }
 
     let g = new Graph(this);
     g = g.removeEdges([e1.id, e2.id]);
@@ -332,12 +338,19 @@ class Graph {
     if (src === undefined || tgt === undefined) return this;
 
     const pin = e.points.findIndex(p => p.equals(at));
-    const hit = pin < 0 ? nearestOnWire(curveForEdge(this, edgeId), at) : { span: pin, point: e.points[pin] };
+    const curve = curveForEdge(this, edgeId);
+    const hit = pin < 0 ? nearestOnWire(curve, at) : { span: pin, point: e.points[pin], t: 1 };
     const bestSeg = Math.min(hit.span, e.points.length);
     let onWire = hit.point;
-    // When a parallel pair separates the untouched wire goes straight.
-    // Give the chosen branch enough height to see past the new spider.
-    if (Graph.isSpiderType(nodeData.type) && !e.points.length && this.edgesBetween(e.source, e.target).length > 1) {
+    // Split a drawn arch at the click or reuse its existing knot. Keep
+    // both handles at the join, without manufacturing a permanent pin.
+    const guide = e.guide && curve.length === e.guide.path.length && Graph.isSpiderType(nodeData.type)
+      ? (pin < 0 ? splitSpan(curve, hit.span, hit.t) : curve) : undefined;
+    const join = 3 * (bestSeg+1);
+    if (guide) onWire = guide[join];
+    // A short automatic parallel pair can collapse to a single straight
+    // lead after insertion. Give the new spider room to clear that lead.
+    else if (Graph.isSpiderType(nodeData.type) && !e.points.length && this.edgesBetween(e.source, e.target).length > 1) {
       const dx = tgt.coord.x - src.coord.x, dy = tgt.coord.y - src.coord.y;
       const length = Math.hypot(dx, dy) || 1;
       const nx = -dy / length, ny = dx / length;
@@ -361,6 +374,7 @@ class Graph {
         .setSource(e.source)
         .setTarget(newNode.id)
         .setPoints(beforePoints)
+        .setGuide(guide && { path: guide.slice(0,join+1) })
     );
     g = g.addEdgeWithData(
       new EdgeData()
@@ -368,6 +382,7 @@ class Graph {
         .setSource(newNode.id)
         .setTarget(e.target)
         .setPoints(afterPoints)
+        .setGuide(guide && { path: guide.slice(join) })
     );
 
     return g;

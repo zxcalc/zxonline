@@ -18,9 +18,11 @@ Open [ZX Online](http://127.0.0.1:8770/). The server binds to localhost and serv
 
 ## Artwork and exercises
 
-The introduction shows the same circuit in two static SVG drawings. The circuit, lesson diagrams, exercise previews and editor use the same white phase wedges. Rule illustrations loop while in view on Overview. Use **Show stills** to pause them or **Play animations** to resume. Learn plays each rule once with a replay button. Both respect the reduced-motion preference. All exercise previews, including yanking, show static start/target pairs. Multistep exercise solutions never animate.
+The introduction shows the same circuit in two static SVG drawings. The circuit, lesson diagrams, exercise previews and editor use the same white phase wedges. Rule illustrations loop while in view on Overview and on the active Learn slide. Both respect the reduced-motion preference. Overview also has **Show stills** and **Play animations**. All exercise previews, including yanking, show static start/target pairs. Multistep exercise solutions never animate.
 
 All 15 exercises open the editor. The first ten restrict the available rules as the course introduces them. The five book challenges allow the full set. **See Goal** covers the board with the start and target. **Hide Goal** or Escape uncovers the same attempt.
+
+The playable board fits the visible drawing, including the outer arcs. Each authored cubic in `original-exercises.js` supplies the same control points to the preview and the editor. Dragging a spider carries its nearby handles along and gradually lets the wire find its new shape. Diagonal wires ease into spiders, aligned rows and columns stay straight, and a Hadamard follows the tangent of the wire through it.
 
 The five added challenges come from *Picturing Quantum Software*: the larger bialgebra diagram in Eq. (3.70), Exercise 3.11, and the phase-gadget problems in Exercise 3.12(a), (d) and (b). Their starts and targets are stored in `course/graphs.json`. The independent tensor check in `scripts/check-endpoints.mjs` compares the starts and targets with ordered boundaries, up to a nonzero scalar.
 

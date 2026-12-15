@@ -12,7 +12,7 @@ import { graphsMatch, isSpecSolved, lessonFromJSON, lessonHint, LessonJSON } fro
 import * as R from "../lib/Rewrites";
 import { parseTurns, turnsLabel } from "../lib/Turns";
 import { drawWire, penBends, placeStamp } from "../lib/Playground";
-import { carryBends, curveForEdge, fusionLanes, wireCurve, wireLanes, wirePointAt } from "../lib/WireShape";
+import { carryBends, curveForEdge, drawingBounds, fusionLanes, nearestOnWire, wireCurve, wireLanes, wirePointAt } from "../lib/WireShape";
 import { splitScene, splitView, swayWire } from "../gui/SplitView";
 import { createShakeDetector } from "../lib/shakeDetector";
 
@@ -389,6 +389,12 @@ describe("Passing through and popping by colour", () => {
     const pop = (g:Graph) => !!R.lassoMove(g,ids,all)!.motion.pop;
     const full = (dy:number) => bend(bend(square,a,b,[new Coord(0,-dy)]),c,d,[new Coord(0,dy)]);
     assert.isTrue(pop(square));
+    const arch = (g: Graph, u: number, v: number, y: number) =>
+      g.updateEdgeData(g.edgesBetween(u,v)[0].id, e => {
+        const p = g.node(e.source)!.coord, q = g.node(e.target)!.coord;
+        return e.setGuide({ path: [p,new Coord(p.x/2,y),new Coord(q.x/2,y),q] });
+      });
+    assert.isFalse(pop(arch(arch(square,a,b,-1),c,d,1)), "the two authored arches cross without any pins");
     assert.isTrue(pop(full(0)), "two wires touching at a pin");
     assert.isFalse(pop(full(.55)), "bent wires cross despite the perimeter layout");
     assert.isFalse(pop(bend(crossed,a,b,[new Coord(0,0)])), "the X is on a pin");
@@ -1303,6 +1309,56 @@ describe("Lesson exercises", () => {
 
   it("there are fifteen of them", () => assert.equal(stages.length, 15));
 
+  it("opens every hand-drawn wire in the editor with exactly the handles from the illustration", () => {
+    let count = 0;
+    for (const [id, { start }] of Object.entries(originals)) {
+      const g = specFor(id).start;
+      for (const [key, path] of Object.entries(start.curves ?? {})) {
+        const spans = (Array.isArray(path[0][0]) ? path : [path]) as C[][];
+        const expected = [spans[0][0], ...spans.flatMap(span => span.slice(1))];
+        const curve = curveForEdge(g, Number(key));
+        const actual = curve.map(p => [Math.round(300+60*p.x), Math.round(200-60*p.y)]);
+        assert.deepEqual(actual, expected, id + " wire " + key);
+        assert.lengthOf(g.edge(Number(key))!.points, spans.length - 1);
+        count++;
+      }
+    }
+    assert.equal(count, 22);
+  });
+
+  it("frames the outside of each arch even when every spider lies on a single row", () => {
+    const g = specFor("image-022").start;
+    const [left, bottom, right, top] = drawingBounds(g);
+    for (const e of g.edges) {
+      const curve = curveForEdge(g, e.id);
+      for (let k = 0; k <= 100; k++) {
+        const p = wirePointAt(curve, k/100);
+        assert.isTrue(left <= p.x && p.x <= right);
+        assert.isTrue(bottom <= p.y && p.y <= top);
+      }
+    }
+    assert.isAbove(top-bottom, 2.9);
+  });
+
+  it("fans out the steep crossed leads, eases diagonals and keeps rows and columns straight", () => {
+    const [g, n] = build({a:["Z"], b:["X"], c:["B"]}, [["a","b"], ["a","c"]]);
+    const at = (x: number, y: number) => g.updateNodeData(n.a, d=>d.setCoord(new Coord(0,0)))
+      .updateNodeData(n.b, d=>d.setCoord(new Coord(x,y)))
+      .updateNodeData(n.c, d=>d.setCoord(new Coord(x,y)));
+    for (const x of [2,-2]) for (const y of [5,-5]) {
+      const lead = curveForEdge(at(x,y),1);
+      assert.isAbove(lead[1].x/x, .35);
+      assert.isBelow(lead[1].y/y, .25);
+      assert.isBelow(lead[1].x/x, lead[2].x/x);
+    }
+    const [a,p,q,b] = curveForEdge(at(2,2),0);
+    assert.isAbove(p.x,p.y);
+    assert.closeTo(p.x-a.x,b.x-q.x,1e-9);
+    assert.closeTo(p.y-a.y,b.y-q.y,1e-9);
+    assert.isTrue(curveForEdge(at(2,0),0).every(p=>p.y===0));
+    assert.isTrue(curveForEdge(at(0,2),0).every(p=>p.x===0));
+  });
+
   it("offers the learner's own square after a detour, and follows both halves of the final proof", () => {
     const spec = specFor("image-022", "bialgebra fusion identity copy");
     const rules = new Set(spec.rules);
@@ -1383,6 +1439,49 @@ describe("Lesson exercises", () => {
     }
   });
 
+  it("opens two distinct arcs in all six directions of fusion in the green triangle", () => {
+    const g = specFor("image-006").start;
+    for (const [a,b,c] of [[2,3,4],[3,4,2],[4,2,3]]) for (const [onto,from] of [[a,b],[b,a]]) {
+      const move = R.fuseMove(g,onto,from)!;
+      const mids = (t: number) => {
+        const frame = R.frameAt(move.motion,t), current = frame.graph;
+        const lanes = frame.lanes ?? wireLanes(current);
+        return current.incidentEdges(c).filter(e=>[onto,from].includes(current.otherEnd(e,c))).map(e=>
+          wirePointAt(wireCurve(e,current.node(e.source)!,current.node(e.target)!,lanes.get(e.id)),.5)
+        ).sort((p,q)=>p.x-q.x);
+      };
+      const last = mids(.999), done = mids(1);
+      assert.lengthOf(done,2);
+      assert.isAbove(Math.hypot(done[0].x-done[1].x,done[0].y-done[1].y),.8);
+      done.forEach((p,i)=>assert.isBelow(Math.hypot(p.x-last[i].x,p.y-last[i].y),.001));
+    }
+  });
+
+  it("inserts a spider on the original arch and keeps every handle at an existing knot", () => {
+    const g = specFor("image-022").start;
+    const arch = curveForEdge(g,1);
+    const cut = g.insertIdentity(1,ZXNodeType.Z,wirePointAt(arch,2/7));
+    const [a,b] = cut.incidentEdges(g.freshNodeId);
+    for (const [e,start,end] of [[a,0,2/7],[b,2/7,1]] as const) {
+      assert.isEmpty(e.points);
+      for (let k = 0; k < 20; k++) {
+        const p = wirePointAt(curveForEdge(cut,e.id),k/20);
+        const q = wirePointAt(arch,start+(end-start)*k/20);
+        assert.closeTo(p.x,q.x,1e-9);
+        assert.closeTo(p.y,q.y,1e-9);
+      }
+    }
+    const pinned = specFor("image-003").start;
+    for (const e of pinned.edges) for (const pin of e.points) {
+      const before = curveForEdge(pinned,e.id);
+      const placed = pinned.insertIdentity(e.id,ZXNodeType.X,pin);
+      const [first,second] = placed.incidentEdges(pinned.freshNodeId);
+      assert.deepEqual([...curveForEdge(placed,first.id),...curveForEdge(placed,second.id).slice(1)],before);
+      const restored = placed.removeIdentity(pinned.freshNodeId);
+      assert.deepEqual(curveForEdge(restored,first.id),before);
+    }
+  });
+
   it("either parallel wire can be used to prove Leg Chop without covering the other branch", () => {
     const spec = specFor("image-022", "bialgebra fusion identity copy");
     const rules = new Set(spec.rules);
@@ -1405,7 +1504,12 @@ describe("Lesson exercises", () => {
       for (const node of [4, 5]) {
         g = R.splitMove(g, { ...R.startSplit(g, node), moving: [] })!.graph;
         clear(g);
-        assert.isAbove(Math.abs(g.node(node + 2)!.coord.y - y), 0.4);
+        // The opposite branch keeps its arch after insertion. Measure
+        // distance to the visible wire, including where the arch returns.
+        const dot = g.node(node + 2)!.coord;
+        const other = g.edgesBetween(2,3)[0];
+        const q = nearestOnWire(curveForEdge(g,other.id),dot).point;
+        assert.isAbove(Math.hypot(dot.x-q.x,dot.y-q.y),.9);
       }
       g = R.lassoMove(g, [2, 3, 4, 5], rules)!.graph;
       clear(g);
@@ -1417,7 +1521,7 @@ describe("Lesson exercises", () => {
     }
   });
 
-  it("a tap splits each starting spider clear of its neighbours", () => {
+  it("each starting spider can split clear of its neighbours", () => {
     for (const [, id, rules] of stages) {
       const spec = specFor(id, rules);
       if (!spec.rules.includes("fusion")) continue;

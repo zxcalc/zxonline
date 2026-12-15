@@ -80,12 +80,27 @@ export default function SplitEditor({ graph, initial, hideBoundary, onClose, onA
     const syncMotion = () => setReduce(motion.matches);
     motion.addEventListener("change",syncMotion);
     // The course and Playground embed the canvas in a same-origin frame.
-    // A click on the surrounding page should dismiss the preview too.
+    // Mobile WebKit doesn't dispatch a click for taps on plain text.
+    // Require a whole tap on the surrounding page, excluding scrolls
+    // and the release of the shake that opened the dialog.
     const host = window.frameElement?.ownerDocument;
-    host?.addEventListener("click", onClose, true);
+    let press: PointerEvent | undefined;
+    const outsidePress = (e: PointerEvent) => {
+      if (e.isPrimary && e.button === 0) press = e;
+    };
+    const outsideRelease = (e: PointerEvent) => {
+      if (press?.pointerId !== e.pointerId) return;
+      if (e.type === "pointerup" && Math.hypot(e.clientX-press.clientX,e.clientY-press.clientY) <= 10) onClose();
+      press = undefined;
+    };
+    host?.addEventListener("pointerdown", outsidePress, true);
+    host?.addEventListener("pointerup", outsideRelease, true);
+    host?.addEventListener("pointercancel", outsideRelease, true);
     return () => {
       motion.removeEventListener("change",syncMotion);
-      host?.removeEventListener("click", onClose, true);
+      host?.removeEventListener("pointerdown", outsidePress, true);
+      host?.removeEventListener("pointerup", outsideRelease, true);
+      host?.removeEventListener("pointercancel", outsideRelease, true);
       resize.disconnect();
       panel.close();
       if (document.hasFocus()) document.getElementById("graph-editor")?.focus({ preventScroll: true });

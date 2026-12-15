@@ -381,6 +381,11 @@ button:focus-visible {
 @media (max-height: 760px), (max-width: 760px) {
   .slide:has([data-intro-circuit]) figure { margin-top: 6px; }
   .intro-closing { margin: 12px 0 0; }
+}
+
+/* While solving, share one row between the title and navigation and
+   another between the Exercise heading and See Goal. */
+@media screen {
   .deck:has(.is-active .is-canvas-open) {
     padding-block: 10px;
   }
@@ -416,6 +421,21 @@ button:focus-visible {
   }
   .is-canvas-open .zx-goal-label { display: none; }
   .is-canvas-open :is(.zx-canvas-embed-shell, .zx-goal-canvas) { margin-top: 6px; }
+}
+
+@media (min-width: 761px) and (min-height: 680px) {
+  .deck:has(.is-active .is-canvas-open) { padding-block: 18px; }
+  .deck:has(.is-active .is-canvas-open) .deck-header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    padding-bottom: 14px;
+  }
+  .deck:has(.is-active .is-canvas-open) h1 { font-size: 30px; }
+  .deck:has(.is-active .is-canvas-open) .site-nav { gap: 22px; }
+  .deck:has(.is-active .is-canvas-open) .deck-controls { padding-top: 14px; }
+  .slide.exercise:has(.is-canvas-open) { padding-block: 16px; }
+  .slide.exercise:has(.is-canvas-open) :is(h2,p) { margin-bottom: 10px; }
+  [data-zx-exercise].is-canvas-open .zx-open-canvas { top: 16px; }
 }
 
 /* Leave room to see the wires and turn wedges on short screens. */

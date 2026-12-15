@@ -12,23 +12,37 @@ export function boxDirection(at, from, to) {
   return length < 1e-3 ? [-u[1],u[0]] : [dx/length,dy/length];
 }
 
-// At the outer boundary leave horizontally, softening the constraint
-// continuously for steep wires. The direction always points into the wire.
+const smooth = x => {
+  const t=Math.max(0,Math.min(1,x));
+  return t*t*(3-2*t);
+};
+
+// Leave the boundary horizontally. Cap the handle by the available
+// horizontal room so a steep crossing doesn't double back on itself.
 export function boundaryDirection(at, next) {
   const dx=next[0]-at[0], dy=next[1]-at[1], h=Math.hypot(dx,dy);
   if (!h) return;
-  const k=Math.max(0,Math.min(1,(Math.abs(dx)/h-.3)/.5));
-  const w=k*k*(3-2*k);
-  const x=dx/h*(1-w)+Math.sign(dx)*w, y=dy/h*(1-w), len=Math.hypot(x,y);
-  return [x/len,y/len];
+  const run=Math.abs(dx)/h;
+  return {
+    derivative:[Math.sign(dx)*Math.min(1.25*h,1.42*Math.abs(dx)),1.25*dy*(1-smooth(run/.5))],
+    steep:smooth((.76-run)/.4),
+  };
 }
 
 // Cubic Hermite interpolation, expressed as Bézier spans. Pins share a
-// derivative on both sides. A free end has zero second derivative.
+// derivative on both sides. A free end normally has zero second derivative.
 export function wireSpans(points, start, end) {
   const last=points.length-1;
   const difference=(p,q)=>[p[0]-q[0],p[1]-q[1]];
   const advance=(p,d,t)=>[p[0]+t*d[0],p[1]+t*d[1]];
+  // Ease diagonals into both spiders. Aligned circuit rows and columns
+  // stay straight. Pins, boundary leads and through-box tangents take priority.
+  if (last===1 && !start && !end) {
+    const [a,b]=points, [dx,dy]=difference(b,a);
+    const bend=(2*dx*dy/(dx*dx+dy*dy || 1))**2;
+    const handle=[dx*(1/3+.095*bend),dy*(1/3-.24*bend)];
+    return [[a,advance(a,handle,1),advance(b,handle,-1),b]];
+  }
   const tangent=points.map((p,i)=>{
     if(i && i<last) return difference(points[i+1],points[i-1]).map(x=>x/2);
     const dir=i ? end : start;
@@ -41,7 +55,11 @@ export function wireSpans(points, start, end) {
   });
   const free=(i,j)=>{
     const chord=i===0 ? difference(points[1],points[0]) : difference(points[last],points[last-1]);
-    return tangent[j] ? chord.map((x,k)=>1.5*x-.5*tangent[j][k]) : chord;
+    if (!tangent[j]) return chord;
+    const natural=chord.map((x,k)=>1.5*x-.5*tangent[j][k]);
+    // Fan a steep lead out from the spider, clear of a vertical leg.
+    const steep=last===1 && (start ?? end)?.steep;
+    return steep ? natural.map((x,k)=>x*(1-steep)+chord[k]*(k ? .5 : 1.28)*steep) : natural;
   };
   const a=free(0,1), b=free(last,last-1);
   tangent[0] ??= a;

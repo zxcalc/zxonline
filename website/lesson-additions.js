@@ -50,8 +50,7 @@ async function drawBook() {
 }
 if (previews.length) drawBook();
 
-// Start with the system preference. Overview loops while in view, so give
-// the reader one switch for the whole page without changing lesson progress.
+// Both views start with the system preference. Overview also has a page-wide switch.
 const toggle=document.querySelector('.motion-toggle');
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const preference=new EventTarget();
@@ -70,19 +69,16 @@ toggle?.addEventListener('click',()=>setStills(!preference.matches));
 const finish=document.querySelector('.course-finish');
 if(finish) mountCelebration(finish, preference);
 
-// Overview figures keep their existing click-through links. Replay lives
-// on the artwork inside the lesson deck.
+// Only the Overview figures link to slides. Both views loop the same demonstrations.
 for (const container of document.querySelectorAll('[data-intro-circuit]')) container.innerHTML = introDiagram();
 for (const container of document.querySelectorAll('[data-lesson-art]')) {
   const name=container.dataset.lessonArt;
-  const interactive=Boolean(container.closest('.deck'));
   if(originalExerciseIds.includes(name)) {
-    const variant='pair';
     container.dataset.artKind='exercise';
-    mountExercise(container,name,{variant,interactive,label:container.dataset.artLabel});
+    mountExercise(container,name,{label:container.dataset.artLabel});
   } else {
     container.dataset.artKind='rule';
-    mountRule(container,name,{interactive,preference});
+    mountRule(container,name,{preference});
   }
 }
 

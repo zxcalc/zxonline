@@ -16,6 +16,27 @@ const xy = (p: Coord): [number, number] => [p.x, p.y];
 // A chain of cubic Béziers: [P0, C1, C2, P1, C1, C2, P2, ...].
 export type WireCurve = Coord[];
 
+// Size the exercise from its visible ink. In particular, the extrema of
+// a pair of arcing wires can lie well outside the box of their endpoints.
+export function drawingBounds(graph: Graph): [number, number, number, number] {
+  const lanes = wireLanes(graph), tangents = wireTangents(graph);
+  let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+  const include = ({ x,y }: Coord, r: number) => {
+    left = Math.min(left, x-r);
+    bottom = Math.min(bottom, y-r);
+    right = Math.max(right, x+r);
+    top = Math.max(top, y+r);
+  };
+  for (const n of graph.nodes) {
+    include(n.coord, n.type === ZXNodeType.Boundary ? 0 : graph.isSpider(n.id) ? SPIDER_DIAMETER*.55 : .25);
+  }
+  for (const e of graph.edges) {
+    const curve = wireCurve(e,graph.node(e.source)!,graph.node(e.target)!,lanes.get(e.id),tangents);
+    wirePolyline(curve,16).forEach(p=>include(p,.03));
+  }
+  return [left,bottom,right,top];
+}
+
 // Which side of the straight line each wire bows to, for wires that share both
 // ends and have no routing points: 0 for a wire on its own, otherwise
 // ..., -1, 0, 1, ... or ..., -0.5, 0.5, ...
@@ -126,7 +147,7 @@ function loopThrough(a: Coord, tip: Coord): WireCurve {
   const dx = tip.x - a.x, dy = tip.y - a.y;
   const width = 1.1 / 1.5;
   const shoulder = (side: number) => a.shift((dx + side * dy * width) * 4 / 3, (dy - side * dx * width) * 4 / 3);
-  const curve = bisectSpan([a, shoulder(1), shoulder(-1), a], 0);
+  const curve = splitSpan([a, shoulder(1), shoulder(-1), a], 0);
   curve[3] = tip;
   return curve;
 }
@@ -136,10 +157,46 @@ function loopThrough(a: Coord, tip: Coord): WireCurve {
 // depends only on what is there:
 //   a box        along the box (the wire runs straight through it)
 //   a boundary   level, into the diagram
-//   a spider     however suits the rest of the wire: it leaves towards wherever it is going
-// A wire with no bends between two spiders therefore comes out straight; wires
-// that share both ends are given a bend each to hold them apart.
+//   a spider     ease into the next spider or follow the nearest bend
+// Aligned spiders keep their straight runs. Wires that share both ends
+// get a bend each to hold them apart.
 export function wireCurve(
+  data: EdgeData,
+  source: NodeData,
+  target: NodeData,
+  lane: number = 0,
+  tangents?: Map<number, Through>
+): WireCurve {
+  const guide = data.guide?.path;
+  const natural = () => automaticCurve(data,source,target,lane,tangents);
+  if (!guide || guide.length !== 3*data.points.length + 4) return natural();
+
+  // Keep the author's exact outline at rest. Move each handle with its
+  // endpoint and ease back to the ordinary spline as the shape changes.
+  // A translation of the whole wire leaves its shape untouched.
+  const anchors = [source.coord, ...data.points, target.coord];
+  const shifts = anchors.map((p,i) => p.shift(-guide[3*i].x,-guide[3*i].y));
+  const change = Math.max(...shifts.map(s => Math.hypot(s.x-shifts[0].x,s.y-shifts[0].y)));
+  // When fusion turns a single lead into a parallel pair, make room for
+  // the incoming wire as the pair opens. Already drawn pairs have their
+  // own two arches. Short leads must relax before their ends coincide.
+  const a = guide[0], b = guide[guide.length-1];
+  const range = Math.min(1.6, .9*Math.hypot(b.x-a.x,b.y-a.y)) || 1.6;
+  const u = Math.max(change/range, data.guide?.parallel ? 0 : 2*Math.abs(lane));
+  if (u >= 1) return natural();
+  const moved = guide.map((p,i) => {
+    const d = shifts[Math.round(i/3)];
+    return i % 3 === 0 ? anchors[i/3] : p.shift(d.x,d.y);
+  });
+  if (!u) return moved;
+  const rest = natural();
+  const from = rest.length === 7 && moved.length === 4 ? splitSpan(moved,0) : moved;
+  if (from.length !== rest.length) return rest;
+  const t = u*u*(3-2*u);
+  return from.map((p,i) => p.shift(t*(rest[i].x-p.x),t*(rest[i].y-p.y)));
+}
+
+function automaticCurve(
   data: EdgeData,
   source: NodeData,
   target: NodeData,
@@ -266,7 +323,7 @@ export function nearestSpan(curve: WireCurve, at: Coord): number {
 
 // Use the same curve for inserting a spider and grabbing a bend. A chord
 // between the endpoints loses the distinction between parallel wires.
-export function nearestOnWire(curve: WireCurve, at: Coord): { span: number; point: Coord } {
+export function nearestOnWire(curve: WireCurve, at: Coord): { span: number; point: Coord; t: number } {
   const steps = 14;
   const samples = wirePolyline(curve, steps);
   let best = 0;
@@ -277,22 +334,24 @@ export function nearestOnWire(curve: WireCurve, at: Coord): { span: number; poin
     const d = Math.hypot(at.x - q.x, at.y - q.y);
     if (d < distance) {
       distance = d;
-      best = Math.floor(i / steps);
+      best = i;
       point = q;
     }
   }
-  return { span: best, point };
+  const a = samples[best], b = samples[best+1];
+  const ratio = Math.hypot(point.x-a.x,point.y-a.y) / (Math.hypot(b.x-a.x,b.y-a.y) || 1);
+  return { span: Math.floor(best/steps), point, t: (best%steps + ratio)/steps };
 }
 
-// Split one cubic in half without changing its shape. The resting curve now
-// has the same number of controls as the pulled wire, even after losing a pin.
-export function bisectSpan(curve: WireCurve, span: number): WireCurve {
-  const half = (a: Coord, b: Coord) => new Coord((a.x + b.x) / 2, (a.y + b.y) / 2);
+// De Casteljau subdivision keeps the exact curve on both sides of a new
+// spider. The midpoint also matches up the spans when releasing a pin.
+export function splitSpan(curve: WireCurve, span: number, t = .5): WireCurve {
+  const mix = (a: Coord, b: Coord) => new Coord((1-t)*a.x+t*b.x, (1-t)*a.y+t*b.y);
   const i = span * 3;
   const [a, b, c, d] = curve.slice(i, i + 4);
-  const ab = half(a, b), bc = half(b, c), cd = half(c, d);
-  const left = half(ab, bc), right = half(bc, cd);
-  return [...curve.slice(0, i + 1), ab, left, half(left, right), right, cd, ...curve.slice(i + 3)];
+  const ab = mix(a, b), bc = mix(b, c), cd = mix(c, d);
+  const left = mix(ab, bc), right = mix(bc, cd);
+  return [...curve.slice(0, i + 1), ab, left, mix(left, right), right, cd, ...curve.slice(i + 3)];
 }
 
 // Where segment p–q crosses segment r–s, if it does.
@@ -314,13 +373,8 @@ export function segmentCrossing(p: Coord, q: Coord, r: Coord, s: Coord): Coord |
 // the intersection can be the end of a segment, so check the four rays
 // in cyclic order. A strand touching the other and turning back isn't an X.
 export function crossInside(graph: Graph, first: EdgeData, second: EdgeData): boolean {
-  // An inserted spider can keep a curve even after replacing its pin.
-  const tangents = wireTangents(graph);
-  const [a, b] = [first, second].map(edge => {
-    const start = graph.node(edge.source)!, end = graph.node(edge.target)!;
-    return edge.points.length || start.wireBend || end.wireBend
-      ? wirePolyline(wireCurve(edge, start, end, 0, tangents), 24) : [start.coord, end.coord];
-  });
+  // Free diagonals and authored arches also curve without any pins.
+  const [a, b] = [first, second].map(edge => wirePolyline(curveForEdge(graph,edge.id),24));
   const corners = [a[0], a[a.length-1], b[0], b[b.length-1]];
   for (let i = 0; i + 1 < a.length; i++) for (let j = 0; j + 1 < b.length; j++) {
     const p = segmentCrossing(a[i], a[i+1], b[j], b[j+1]);

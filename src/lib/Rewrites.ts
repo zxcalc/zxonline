@@ -16,7 +16,7 @@ import { fusionTurns, popPose, spring, throughPose } from "../../website/spider-
 import Graph from "./Graph";
 import { distToSegment, SPIDER_DIAMETER } from "./geometry";
 import {
-  bisectSpan, carryBends, curveForEdge, fusionLanes, nearestSpan, WireCurve, segmentCrossing,
+  splitSpan, carryBends, curveForEdge, fusionLanes, nearestSpan, WireCurve, segmentCrossing,
   strokeCrossing, wireCurve, wireLanes, wirePointAt, wirePolyline, wireTangents,
 } from "./WireShape";
 
@@ -238,6 +238,7 @@ export interface WireGrab {
   edge: number;
   index: number;
   rest: Graph;
+  guide?: EdgeData["guide"];
 }
 
 export function grabWire(g: Graph, edge: number, from: Coord, radius: number): WireGrab {
@@ -250,13 +251,16 @@ export function grabWire(g: Graph, edge: number, from: Coord, radius: number): W
       radius = distance;
     }
   });
-  if (pin >= 0) return { edge, index: pin, rest: g.updateEdgeData(edge, e => e.removePoint(pin)) };
+  if (pin >= 0) return { edge, index: pin, rest: g.updateEdgeData(edge, e => e.removePoint(pin)), guide: g.edge(edge)!.guide };
   const index = points.length ? nearestSpan(curveForEdge(g, edge), from) : 0;
   return { edge, index, rest: g };
 }
 
-export function tugged({ edge, index, rest }: WireGrab, at: Coord): Graph {
-  return rest.updateEdgeData(edge, e => e.setPoints([...e.points.slice(0, index), at, ...e.points.slice(index)]));
+export function tugged({ edge, index, rest, guide }: WireGrab, at: Coord): Graph {
+  return rest.updateEdgeData(edge, e => {
+    const held = e.setPoints([...e.points.slice(0, index), at, ...e.points.slice(index)]);
+    return guide ? held.setGuide(guide) : held;
+  });
 }
 
 // Interpolate the visible curves, keeping every other pin fixed throughout.
@@ -264,7 +268,7 @@ export function tugged({ edge, index, rest }: WireGrab, at: Coord): Graph {
 export function releaseMove(held: Graph, { edge, index, rest }: WireGrab): Move {
   const from = curveForEdge(held, edge);
   const relaxed = curveForEdge(rest, edge);
-  const to = from.length === relaxed.length ? relaxed : bisectSpan(relaxed, index);
+  const to = from.length === relaxed.length ? relaxed : splitSpan(relaxed, index);
   return {
     rule: "yank",
     graph: rest,
@@ -405,8 +409,8 @@ function outgoing(g: Graph, edge: EdgeData, node: number): WireCurve {
 
 function matchedCurves(from: WireCurve, to: WireCurve) {
   // Subdivide the last span to preserve any earlier pins.
-  while (to.length < from.length) to = bisectSpan(to, (to.length - 4) / 3);
-  while (from.length < to.length) from = bisectSpan(from, (from.length - 4) / 3);
+  while (to.length < from.length) to = splitSpan(to, (to.length - 4) / 3);
+  while (from.length < to.length) from = splitSpan(from, (from.length - 4) / 3);
   return { from, to };
 }
 

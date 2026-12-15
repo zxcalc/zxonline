@@ -125,9 +125,9 @@ test('all 10 exercise IDs reject rule animation and return only their unchanged 
   assert.equal(JSON.stringify(originalExercises), frozenData, 'Rendering does not mutate any authored graph');
 });
 
-function animationHarness(reducedMotion = false) {
+function animationHarness(reducedMotion = false, deck = false) {
   const frames = new Map(), timers = new Map();
-  let nextFrame = 0, intersection;
+  let nextFrame = 0, intersection, slideChanged, active = true;
   const mediaListeners = new Set();
   const media = {
     matches: reducedMotion,
@@ -141,14 +141,17 @@ function animationHarness(reducedMotion = false) {
     clearTimeout: id => timers.delete(id),
     cancelAnimationFrame: id => frames.delete(id), dispatchEvent() {},
     IntersectionObserver: class { constructor(callback) { intersection = callback; } observe() {} disconnect() {} },
+    MutationObserver: class { constructor(callback) { slideChanged = callback; } observe() {} disconnect() {} },
   };
   const doc = {
     defaultView: win, hidden: false, addEventListener() {}, removeEventListener() {},
     createElement: tagName => ({ tagName, innerHTML: '', setAttribute() {}, addEventListener() {}, removeEventListener() {} }),
   };
-  const container = { ownerDocument: doc, host: null, closest: () => null, replaceChildren(host) { this.host = host; } };
+  const slide = { classList: { contains: () => active } };
+  const container = { ownerDocument: doc, host: null, closest: () => deck ? slide : null, replaceChildren(host) { this.host = host; } };
   return {
     container,
+    setActive(value) { active=value; slideChanged(); },
     visible() { intersection([{ isIntersecting: true, intersectionRatio: 1 }]); },
     offscreen() { intersection([{ isIntersecting: false, intersectionRatio: 0 }]); },
     afterHold() { const callbacks=[...timers.values()];timers.clear();callbacks.forEach(callback=>callback()); },
@@ -157,37 +160,41 @@ function animationHarness(reducedMotion = false) {
     pending: () => frames.size+timers.size,
   };
 }
-test('visible Overview rules repeat, stop out of view, and restart without changing the Learn replay',()=>{
-  for(const interactive of [false,true]) {
-    const h=animationHarness();
-    const dispose=art.mountRule(h.container,'fusion',{interactive});
+test('each illustration loops on Overview and the active Learn slide, with no replay control',()=>{
+  for(const deck of [false,true]) for(const id of ruleIds) {
+    const h=animationHarness(false,deck);
+    const dispose=art.mountRule(h.container,id);
     const html=()=>normalize(h.container.host.innerHTML);
     const first=html();
-    h.visible();h.tick(0);h.tick(3000);
-    const last=html();
-    assert.notEqual(last,first);
-    assert.equal(h.pending(),interactive?0:1);
+    assert.equal(h.container.host.tagName,'div');
+    assert.doesNotMatch(first,/Replay|<button/);
+    h.visible();h.tick(0);h.tick(6000);
+    assert.equal(h.pending(),1);
     h.afterHold();
-    assert.equal(html(),interactive?last:first);
+    assert.equal(html(),first);
+    h.tick(8000);h.tick(14000);
+    if(deck) {
+      h.setActive(false);assert.equal(h.pending(),0);
+      h.afterHold();assert.equal(h.pending(),0);
+      h.setActive(true);assert.equal(html(),first);
+    }
     h.offscreen();assert.equal(h.pending(),0);
     h.visible();assert.equal(html(),first);assert.equal(h.pending(),1);
-    h.tick(4000);h.tick(7000);
+    h.tick(16000);h.tick(22000);
     h.setReducedMotion(true);
     assert.equal(h.pending(),0);
-    assert.equal((html().match(/<svg /g)||[]).length,2);
-    h.setReducedMotion(false);
+    assert.equal((html().match(/<svg /g)||[]).length,id==='image-005'?1:2);
+    h.setReducedMotion(false);assert.equal(h.pending(),1);
     dispose();assert.equal(h.pending(),0);
   }
 });
 test('exercise previews are static start-to-target pairs with no replay button or entrance animation',()=>{
   for(const id of exerciseIds){
-    for(const interactive of [true,false]){
-      const harness=animationHarness();
-      art.mountExercise(harness.container,id,{interactive});
-      assert.equal(normalize(harness.container.innerHTML),normalize(art.exerciseDiagram(id)));
-      assert.equal(harness.container.host,null);
-      assert.equal(harness.pending(),0);
-    }
+    const harness=animationHarness();
+    art.mountExercise(harness.container,id);
+    assert.equal(normalize(harness.container.innerHTML),normalize(art.exerciseDiagram(id)));
+    assert.equal(harness.container.host,null);
+    assert.equal(harness.pending(),0);
   }
 });
 
@@ -231,7 +238,10 @@ test('one wire bends, holds still for the pin, stays bent on release, then shake
   assert.match(still,/pushpin/);
   assert.doesNotMatch(still,/wire-pointer/);
   assert.equal(h.pending(),0);
-  for(const html of [overview,deck]) assert.match(html,/Drag a wire and hold it still until the pin appears\. Shake the wire to straighten it\./);
+  for (const html of [overview,deck]) {
+    assert.ok(html.includes('<p>You can bend a wire any way you like. drag and hold to pin, and shake it to straighten!</p>'));
+    assert.doesNotMatch(html,/Drag a wire and hold it still until the pin appears/);
+  }
   cleanup();
 });
 
@@ -324,7 +334,9 @@ test('square popping demonstrates a diagonal drag with static endpoints in reduc
   assert.doesNotMatch(html(),/drag-gesture/);
   assert.deepEqual(dots(html()).map(n=>n.at),[[220,102],[380,102]]);
   assert.equal((html().match(/stroke-width="3.25"/g)||[]).length,5);
-  assert.match(html(),/Replay/);
+  assert.doesNotMatch(html(),/Replay/);
+  harness.afterHold();
+  assert.deepEqual(green(),[[220,102],[380,238]]);
   harness.setReducedMotion(true);
   assert.equal(harness.pending(),0);
   assert.doesNotMatch(html(),/drag-gesture/);
@@ -362,7 +374,7 @@ test('Leg Chop is first available after its explanation in section 5', () => {
 
 const lessonCopy = [
   ['0. General Introduction', 'All Quantum circuits are made of spiders and wires…'],
-  ['1. Yanking', 'You can bend a wire any way you like. All that matters is what it connects.'],
+  ['1. Yanking', 'You can bend a wire any way you like. drag and hold to pin, and shake it to straighten!'],
   ['Exercise: Yanking', 'Straighten all three wires! Wiggle a wire back and forth to release all its pins at once.'],
   ['2. Spider Fusion', 'If two spiders of the same colour share a wire, drag one onto the other to fuse them. Their turns add up. A full turn leaves the spider blank.'],
   ['Exercise: Spider Fusion', 'Simplify the following circuit using spider fusion!'],

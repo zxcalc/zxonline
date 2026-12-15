@@ -15,7 +15,7 @@ import penIcon from "../../images/fountain-pen.svg";
 import { parseTikzPicture } from "../lib/TikzParser";
 import ConfigContext from "./ConfigContext";
 import { createShakeDetector } from "../lib/shakeDetector";
-import { carryBends, wireLanes, wireTangents } from "../lib/WireShape";
+import { carryBends, drawingBounds, wireLanes, wireTangents } from "../lib/WireShape";
 import {
   Rules,
   Move,
@@ -386,31 +386,27 @@ const GraphEditor = ({
   const fitSource = freeEdit ? saved.numNodes > 0 : saved;
   useLayoutEffect(() => {
     if (!fit) return;
-    if (fitBox.current === undefined && saved.numNodes) {
-      const pts = [...saved.nodes.map(d => d.coord), ...saved.edges.flatMap(e => e.points)];
-      fitBox.current = [
-        Math.min(...pts.map(c => c.x)),
-        Math.min(...pts.map(c => c.y)),
-        Math.max(...pts.map(c => c.x)),
-        Math.max(...pts.map(c => c.y)),
-      ];
-    }
+    const bounds = !freeEdit && saved.numNodes ? drawingBounds(saved) : undefined;
+    if (!fitBox.current && bounds) fitBox.current = bounds;
     const [x0, y0, x1, y1] = fitBox.current ?? [-5, -3.3, 5, 3.3];
     const middle = new Coord((x0 + x1) / 2, (y0 + y1) / 2);
-    const dots = freeEdit ? [] : saved.nodes.map(n => n.coord);
-    const pins = freeEdit ? [] : saved.edges.flatMap(e => e.points);
-    const pinWidth = Math.max(0, ...pins.map(c => Math.abs(c.x - middle.x) * 2));
-    const pinHeight = Math.max(0, ...pins.map(c => Math.abs(c.y - middle.y) * 2));
-    const width = Math.max(x1 - x0 + 2.2, ...dots.map(c => 2 * Math.abs(c.x - middle.x) + 0.8));
-    const height = Math.max(freeEdit ? 0 : 4.2, y1 - y0 + 2.6, ...dots.map(c => 2 * Math.abs(c.y - middle.y) + 0.8));
+    const [left, bottom, right, top] = bounds ?? [x0, y0, x1, y1];
+    const width = Math.max(2*(middle.x-left), 2*(right-middle.x));
+    const height = Math.max(2*(middle.y-bottom), 2*(top-middle.y));
     const viewport = document.getElementById("graph-editor-viewport")!;
     let pending = 0;
     const apply = () => {
       const w = viewport.clientWidth;
       const h = viewport.clientHeight;
       if (w === 0 || h === 0) return;
-      const scale = Math.max(1, Math.floor(Math.min(w / width, h / height, 92,
-        pinWidth ? (w - 14) / pinWidth : Infinity, pinHeight ? (h - 14) / pinHeight : Infinity)));
+      // A fixed screen margin stays useful on a phone and leaves the
+      // full width available to a long circuit on a short laptop display.
+      const margin = Math.min(30, .055*w, .075*h);
+      const fitScale = freeEdit
+        ? Math.min(w/12.2, h/9.2, 92)
+        : Math.min(100, (w-2*margin)/(x1-x0), (h-2*margin)/(y1-y0),
+          (w-14)/width, (h-14)/height);
+      const scale = Math.max(1, Math.floor(fitScale));
       const coords = new SceneCoords().setZoom(Math.log(scale / 64) / Math.log(1.25));
       setSceneCoords(current => current.equals(coords) ? current : coords);
       const centre = coords.coordToScreen(middle);

@@ -293,85 +293,80 @@ export function exerciseDiagram(name,{variant='pair',label='Exercise diagram'}={
   return `<div class="lesson-art-pair">${drawGraph(exercise.start,{label})}<span aria-hidden="true">→</span>${drawGraph(exercise.goal,{label:'Goal diagram'})}</div>`;
 }
 
-function mountArtwork(container,{render,still,label,autoplay=true,interactive=true,preference,duration=1550,hold=650}) {
+// One loop per visible illustration, shared by Overview and Learn.
+function mountArtwork(container,{render,still,preference,duration=1550,hold=650}) {
   const doc=container.ownerDocument,win=doc.defaultView;
   const media=preference ?? win.matchMedia('(prefers-reduced-motion: reduce)');
-  const host=doc.createElement(interactive?'button':'div');
+  const host=doc.createElement('div');
   host.className='lesson-rule';
-  if(interactive){host.type='button';host.setAttribute('aria-label',label);}
+  host.setAttribute('aria-live','off');
   container.replaceChildren(host);
   const slide=container.closest('.deck .slide');
-  let raf=0,restart=0,start=null,played=false,disposed=false,visible=false;
-  const active=()=>!slide||slide.classList.contains('is-active');
+  let raf=0,restart=0,start=null,disposed=false,visible=false;
+  const running=()=>visible && !doc.hidden && !disposed && !media.matches &&
+    (!slide || slide.classList.contains('is-active'));
   const draw=t=>{host.innerHTML=render(t);};
-  const cancel=()=>{
-    if(raf)win.cancelAnimationFrame(raf);
-    if(restart)win.clearTimeout(restart);
+  function stop(){
+    win.cancelAnimationFrame(raf);
+    win.clearTimeout(restart);
     raf=restart=0;
     start=null;
-  };
-  const staticFrame=()=>{host.innerHTML=still();};
-  const onScreen=()=>visible && active() && !doc.hidden && !disposed;
+  }
   function tick(now) {
-    if(!onScreen()){cancel();played=false;return;}
+    raf=0;
+    if(!running()){stop();return;}
     start??=now;
     const t=clamp((now-start-hold)/duration);
     if(t>0)draw(t);
     if(t<1)raf=win.requestAnimationFrame(tick);
     else {
-      raf=0;
+      // Leave time to read the result before returning to the example.
       start=null;
-      // Hold the answer long enough to read it. Only Overview repeats.
-      if(!interactive && autoplay)restart=win.setTimeout(()=>{
-        restart=0;
-        played=false;
-        sync();
-      },1250);
+      restart=win.setTimeout(()=>{restart=0;sync();},1250);
     }
   }
-  function replay() {
-    cancel();played=true;
-    if(media.matches){staticFrame();return;}
-    draw(0);raf=win.requestAnimationFrame(tick);
-  }
   function sync(){
-    if(!onScreen()){cancel();played=false;return;}
-    if(autoplay&&!played&&!media.matches)replay();
+    if(!running()){stop();return;}
+    if(raf || restart)return;
+    draw(0);
+    raf=win.requestAnimationFrame(tick);
   }
   function preferenceChanged(){
-    cancel();
-    if(media.matches)staticFrame();
-    else {played=false;draw(0);sync();}
+    stop();
+    host.innerHTML=media.matches ? still() : render(0);
+    sync();
     win.dispatchEvent(new Event('resize'));
   }
-  if(interactive)host.addEventListener('click',replay);
   media.addEventListener('change',preferenceChanged);
   const observer=new win.IntersectionObserver(entries=>{
     const last=entries[entries.length-1];
     visible=last.isIntersecting && last.intersectionRatio>=.2;
     sync();
-  },{threshold:[0,.2]});observer.observe(container);
+  },{threshold:[0,.2]});
+  observer.observe(container);
   const mutation=slide?new win.MutationObserver(sync):null;
   if(slide)mutation.observe(slide,{attributes:true,attributeFilter:['class']});
   doc.addEventListener('visibilitychange',sync);
-  if(media.matches)staticFrame();else draw(0);
-  return ()=>{disposed=true;cancel();observer.disconnect();mutation?.disconnect();host.removeEventListener('click',replay);media.removeEventListener('change',preferenceChanged);doc.removeEventListener('visibilitychange',sync);};
+  host.innerHTML=media.matches ? still() : render(0);
+  return ()=>{
+    disposed=true;
+    stop();
+    observer.disconnect();
+    mutation?.disconnect();
+    media.removeEventListener('change',preferenceChanged);
+    doc.removeEventListener('visibilitychange',sync);
+  };
 }
 
-/** In Learn, click the artwork to replay. Overview figures retain their navigation. */
-export function mountRule(container,name,{autoplay=true,interactive=true,preference}={}) {
-  const key=ruleName(name),rule=rules[key];
-  if(!rule)throw new RangeError(`No approved lesson animation: ${name}`);
+export function mountRule(container,name,{preference}={}) {
+  const key=ruleName(name);
+  if(!rules[key])throw new RangeError(`No approved lesson animation: ${name}`);
   const render=t=>ruleDiagram(key,{progress:t});
-  if(['yanking','square','expansion','copy'].includes(key)) return mountArtwork(container,{
-    autoplay,interactive,preference,hold:480,duration:key==='yanking'?4500:key==='square'?2450:1900,
-    label:`Replay ${rule.title.toLowerCase()}. ${rule.description}`,
-    render:t=>render(t)+(interactive?'<span class="wire-replay">↻ Replay</span>':''),
-    still:()=>`<div class="lesson-art-pair">${render(key==='yanking' ? .54 : 0)}<span aria-hidden="true">=</span>${render(1)}</div>`,
-  });
-  const still=()=>key==='intro'?render(1):key==='opposite'?render(0):`<div class="lesson-art-pair">${render(0)}<span aria-hidden="true">=</span>${render(1)}</div>`;
-  return mountArtwork(container,{render,still,label:`Replay ${rule.title.toLowerCase()} animation`,autoplay,interactive,preference,
-    duration:key==='fusion' ? 1920 : 1550});
+  const still=()=>key==='opposite' ? render(0) :
+    `<div class="lesson-art-pair">${render(key==='yanking' ? .54 : 0)}<span aria-hidden="true">=</span>${render(1)}</div>`;
+  const duration={yanking:4500, square:2450, expansion:1900, copy:1900, fusion:1920}[key];
+  const hold=['yanking','square','expansion','copy'].includes(key) ? 480 : 650;
+  return mountArtwork(container,{render,still,preference,duration,hold});
 }
 
 /** Every exercise goal is static; the embedded editor owns the interactions. */
