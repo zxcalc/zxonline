@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { cp, mkdir, rm, stat } from "node:fs/promises";
+import { cp, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +25,18 @@ await mkdir(targetDir, { recursive: true });
 await cp(distDir, targetDir, { recursive: true });
 
 console.log(`Synced canvas build to ${targetDir}`);
+
+// The same relative URLs work at the root of a Pages site or under
+// /ZXOnline/. Ship only runtime files, including the local font licences.
+const website = resolve(projectRoot, "website");
+const output = resolve(projectRoot, "out", "site");
+await rm(output, { recursive: true, force: true });
+await mkdir(output, { recursive: true });
+const pages = (await readdir(website)).filter(file => /\.(html|css|js)$/.test(file));
+for (const item of [...pages, "assets/fonts", "assets/pushpin.svg", "assets/spider.svg", "course/graphs.json", "zx-canvas"]) {
+  await cp(resolve(website, item), resolve(output, item), { recursive: true });
+}
+console.log(`Ready to publish ${output}`);
 
 function run(command, args) {
   return new Promise((resolveRun, rejectRun) => {

@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
     return {
       build: {
         outDir: "dist",
-        emptyOutDir: false,
+        emptyOutDir: true, // keep previous test bundles out of the published canvas
         assetsInlineLimit: 16384,
         rollupOptions: {
           output: {

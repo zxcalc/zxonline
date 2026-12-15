@@ -1,6 +1,4 @@
-@import url(https://fonts.googleapis.com/css?family=Quicksand:400,700,400italic,700italic);
-@import url(https://fonts.googleapis.com/css?family=Open+Sans:400italic,700italic,400,700);
-
+@import url("assets/fonts/fonts.css");
 :root {
   --zx-page-bg: linear-gradient(0deg, rgba(255, 255, 255, 1) 75%, rgb(224, 255, 227) 100%);
   --zx-text: #222;
@@ -85,9 +83,43 @@ a {
   margin-bottom: 32px;
 }
 
-.toc h2 {
+.toc-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
   margin-bottom: 8px;
+}
+
+.toc h2 {
+  margin-bottom: 0;
   font-size: 20px;
+}
+
+.motion-toggle {
+  background: transparent;
+  color: var(--zx-accent-dark);
+  border: none;
+  font: 14px "Open Sans", sans-serif;
+  cursor: pointer;
+  padding: 6px 0;
+}
+.motion-toggle:hover, .motion-toggle:focus-visible { text-decoration: underline; }
+.motion-toggle::before {
+  content: "";
+  display: inline-block;
+  margin-right: 7px;
+  width: 3px;
+  height: 10px;
+  border-inline: 3px solid;
+}
+.motion-toggle[data-still="true"]::before {
+  width: 0;
+  height: 0;
+  border: 5px solid transparent;
+  border-right: 0;
+  border-left: 9px solid currentColor;
 }
 
 .toc ul {
@@ -104,6 +136,17 @@ a {
   padding: 32px 0;
   border-top: 1px solid var(--zx-rule);
 }
+
+.course-finish {
+  width: min(100%, 580px);
+  aspect-ratio: 560 / 232;
+  margin: 0 auto 24px;
+  scroll-margin-block: 20vh;
+  color: var(--zx-accent-dark);
+  font: 700 44px/1 "Quicksand", "Open Sans", sans-serif;
+}
+.course-finish svg { display: block; width: 100%; }
+.course-finish:not(.is-earned) { filter: grayscale(1); opacity: .38; }
 
 table {
   width: 100%;

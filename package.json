@@ -11,10 +11,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:website": "node website/scripts/build-website.mjs",
     "build-test": "vite build --mode test",
     "watch-test": "vite build --mode test --watch",
     "lint": "tsc && eslint .",
     "test": "mocha dist/tests.js",
+    "test:zx": "esbuild src/test/rewrites.test.ts --bundle --platform=node --format=esm --outfile=out/rw.mjs --external:chai && mocha out/rw.mjs --timeout 15000 && node --test website/scripts/test-lesson-art.mjs website/scripts/test-lesson-progress.mjs && node scripts/check-endpoints.mjs",
     "pretest": "npm run build-test",
     "analyze": "vite-bundle-analyzer"
   },
@@ -31,6 +33,7 @@
     "@types/node": "^25.3.0",
     "chai": "^6.2.0",
     "concurrently": "^9.2.1",
+    "esbuild": "^0.27.3",
     "eslint": "^10.0.1",
     "globals": "^17.3.0",
     "mocha": "^11.7.5",

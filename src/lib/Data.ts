@@ -195,12 +195,14 @@ class NodeData extends Data<NodeData> {
   private _phase: [number, number] | undefined;
   private _coord: Coord;
   private _type: ZXNodeType;
+  private _wireBend: boolean;
 
   public constructor(data?: NodeData) {
     super(data);
     this._phase = data?._phase;
     this._coord = data?._coord ?? new Coord(0, 0);
     this._type = data?._type ?? ZXNodeType.Boundary;
+    this._wireBend = data?._wireBend ?? false;
   }
 
   public equals(other: NodeData): boolean {
@@ -208,6 +210,7 @@ class NodeData extends Data<NodeData> {
         super.equals(other) &&
         this._coord.equals(other._coord) &&
         this._type === other._type &&
+        this._wireBend === other._wireBend &&
         this._phase?.[0] === other._phase?.[0] &&
         this._phase?.[1] === other._phase?.[1]
       );
@@ -215,6 +218,18 @@ class NodeData extends Data<NodeData> {
 
   public get coord(): Coord {
     return this._coord;
+  }
+
+  // A spider inserted at a pin takes over the pin's place in the spline.
+  // This is drawing information only, like the coordinates themselves.
+  public get wireBend(): boolean {
+    return this._wireBend;
+  }
+
+  public atWireBend(): NodeData {
+    const d = new NodeData(this);
+    d._wireBend = true;
+    return d;
   }
 
   public setCoord(coord: Coord): NodeData {
@@ -257,8 +272,36 @@ class NodeData extends Data<NodeData> {
     return d;
   }
 
+  // Negate this node's phase (α -> -α mod 2π). No-op on phaseless nodes.
+  // Used when a π spider is pushed through a spider of the other colour.
+  public negatePhase(): NodeData {
+    if (this._phase === undefined) return this;
+    const [p, q] = this._phase;
+    const d = new NodeData(this);
+    const n = (((-p) % (2 * q)) + 2 * q) % (2 * q);
+    d._phase = n === 0 ? undefined : [n, q];
+    return d;
+  }
+
+  // True for a phase of exactly π.
+  public get isPi(): boolean {
+    return this._phase !== undefined && this._phase[0] === this._phase[1];
+  }
+
+  // The phase as it is written in ZX diagrams: "π", "π/2", "3π/2", ...
+  public get phasePiLabel(): string {
+    if (!this._phase) return "";
+    const [p, q] = this._phase;
+    const num = p === 1 ? "π" : `${p}π`;
+    return q === 1 ? num : `${num}/${q}`;
+  }
+
   public get phase(): [number, number] | undefined {
     return this._phase;
+  }
+
+  public get turns(): number {
+    return this._phase ? this._phase[0] / (2 * this._phase[1]) : 0;
   }
 
   public get phaseLabel(): string {
@@ -285,19 +328,23 @@ class NodeData extends Data<NodeData> {
     const [an, ad] = a ?? [0, 1];
     const [bn, bd] = b ?? [0, 1];
 
-    // a/ad + b/bd = (an*bd + bn*ad) / (ad*bd)
-    let num = an * bd + bn * ad;
-    let den = ad * bd;
+    // Share factors before multiplying. Two decimal turns can each fit
+    // comfortably in an integer even when the product of their denominators
+    // would discard significant digits.
+    const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
+    const shared = gcd(ad, bd);
+    const den = ad * (bd / shared);
+    let num = an * (bd / shared) + bn * (ad / shared);
 
     // wrap mod 2 (i.e. numerator mod 2*den), keeping result in [0, 2)
     const mod = 2 * den;
-    num = ((num % mod) + mod) % mod;
+    num %= mod;
+    if (num < 0) num += mod;
 
     if (num === 0) return undefined;
 
     // reduce by gcd
-    const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
-    const g = gcd(Math.abs(num), den);
+    const g = gcd(num, den);
     return [num / g, den / g];
   }
 

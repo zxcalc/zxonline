@@ -11,6 +11,8 @@ export default class Config {
             "majorGridColor": "#9999ff",
             "minorGridColor": "#ddddff",
             "enableAnimations": "true",
+            // the diagram is drawn on plain paper; set to "true" for the grid
+            "showGrid": "false",
         }
 
         this._styles = new Styles().addStyle(new StyleData());

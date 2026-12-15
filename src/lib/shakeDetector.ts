@@ -1,17 +1,15 @@
-// Detects a "shake" gesture: rapid back-and-forth pointer motion.
-// Pure logic — feed it pointer samples (screen-space x/y + timestamp); it
-// returns true on the sample where a shake is recognised, then auto-resets.
-
+// Recognise a short zigzag in screen pixels, independent of canvas zoom
+// and of how often the browser delivers pointer events.
 export interface ShakeConfig {
-  minSpeed: number;    // px per ms; samples slower than this don't count
-  reversals: number;   // direction flips required within the window
-  windowMs: number;    // reversals must occur within this many ms
+  strokePx: number;
+  reversals: number;
+  windowMs: number;
 }
 
 export const DEFAULT_SHAKE_CONFIG: ShakeConfig = {
-  minSpeed: 1.5,
-  reversals: 3,
-  windowMs: 600,
+  strokePx: 10,
+  reversals: 2,
+  windowMs: 850,
 };
 
 export interface ShakeDetector {
@@ -20,68 +18,54 @@ export interface ShakeDetector {
 }
 
 export function createShakeDetector(config: ShakeConfig = DEFAULT_SHAKE_CONFIG): ShakeDetector {
-  let lastX: number | undefined;
-  let lastY: number | undefined;
-  let lastT = 0;
-  let prevDx = 0;        // previous movement vector
-  let prevDy = 0;
-  let haveDir = false;   // do we have a previous direction to compare against?
-  let reversalTimes: number[] = [];
+  let tip: { x: number; y: number; t: number } | undefined;
+  let axis: { x: number; y: number } | undefined;
+  let start = 0;
+  let turns = 0;
 
   function reset(): void {
-    lastX = undefined;
-    lastY = undefined;
-    lastT = 0;
-    prevDx = 0;
-    prevDy = 0;
-    haveDir = false;
-    reversalTimes = [];
+    tip = axis = undefined;
+    turns = 0;
   }
 
   function sample(x: number, y: number, t: number): boolean {
-    if (lastX === undefined || lastY === undefined) {
-      lastX = x; lastY = y; lastT = t;
+    if (!tip) {
+      tip = { x, y, t };
       return false;
     }
 
-    const dt = t - lastT;
-    if (dt <= 0) return false;
-
-    const dx = x - lastX;
-    const dy = y - lastY;
-    const dist = Math.hypot(dx, dy);
-    const speed = dist / dt;
-
-    lastX = x; lastY = y; lastT = t;
-
-    // ignore slow / negligible motion, but keep the previous direction so a
-    // brief pause doesn't wipe an in-progress shake
-    if (speed < config.minSpeed || dist === 0) {
-      return false;
+    // Measure from the end of a stroke, so small samples add up and
+    // jitter at the turning point never counts as a reversal.
+    const dx = x - tip.x, dy = y - tip.y;
+    const distance = Math.hypot(dx, dy);
+    if (axis && (t - start > config.windowMs || t - tip.t > 350)) {
+      axis = undefined;
+      turns = 0;
     }
-
-    if (haveDir) {
-      // dot product of consecutive unit-ish movement vectors. Negative means
-      // the direction reversed; strongly negative means a near-180° flip.
-      const dot = dx * prevDx + dy * prevDy;
-      const mag = dist * Math.hypot(prevDx, prevDy);
-      const cos = mag > 0 ? dot / mag : 0; // cosine of angle between moves
-      // cos < -0.5  => angle > 120°, i.e. a genuine back-and-forth reversal
-      if (cos < -0.5) {
-        reversalTimes.push(t);
+    if (axis) {
+      const along = dx * axis.x + dy * axis.y;
+      const across = Math.abs(dx * axis.y - dy * axis.x);
+      if (along > 0 && along >= across) {
+        tip = { x, y, t };
+        return false;
       }
+      if (Math.max(-along, across) < config.strokePx) return false;
+      if (-along >= across) {
+        if (++turns >= config.reversals) {
+          reset();
+          return true;
+        }
+      } else {
+        // Turning a corner (for instance to circle a group) starts over.
+        turns = 0;
+      }
+    } else if (distance < config.strokePx) {
+      return false;
     }
 
-    prevDx = dx;
-    prevDy = dy;
-    haveDir = true;
-
-    reversalTimes = reversalTimes.filter(ts => t - ts <= config.windowMs);
-
-    if (reversalTimes.length >= config.reversals) {
-      reset();
-      return true;
-    }
+    if (!turns) start = t;
+    axis = { x: dx / distance, y: dy / distance };
+    tip = { x, y, t };
     return false;
   }
 
