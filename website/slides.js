@@ -1,4 +1,10 @@
 const slides = Array.from(document.querySelectorAll(".slide"));
+// The celebration has its own address. Keep existing bonus links and saved
+// progress numbered by lesson, even though Next and Back visit it in between.
+const finishSlide = document.querySelector(".finish-slide");
+const finishIndex = slides.indexOf(finishSlide);
+const numberedSlides = slides.filter(slide => slide !== finishSlide);
+const moreButton = document.querySelector("#more-exercises-button");
 const deck = document.querySelector(".deck");
 const header = document.querySelector(".deck-header");
 const controls = document.querySelector(".deck-controls");
@@ -15,41 +21,42 @@ const confettiColors = [
   "#ec4899",
 ];
 const slideProgressKey = "zx-online:max-unlocked-slide";
+const allUnlockedKey = "zx-online:all-slides-unlocked";
+const celebratedExercises = new Set();
+
+function allSlidesUnlocked() {
+  return window.localStorage.getItem(allUnlockedKey) === "true";
+}
 
 let activeIndex = initialActiveIndex();
 
 function readMaxUnlockedSlide() {
   const value = Number(window.localStorage.getItem(slideProgressKey));
-  return Number.isFinite(value) && value >= 0 ? value : 0;
+  return Number.isInteger(value) && value >= 0 ? Math.min(value, numberedSlides.length - 1) : 0;
 }
 
 function writeMaxUnlockedSlide(index) {
-  const maxUnlocked = Math.max(readMaxUnlockedSlide(), index);
+  if (index === finishIndex) return;
+  const maxUnlocked = Math.max(readMaxUnlockedSlide(), numberedSlides.indexOf(slides[index]));
   window.localStorage.setItem(slideProgressKey, String(maxUnlocked));
 }
 
-function slideIndexFromHash() {
-  const match = window.location.hash.match(/^#slide-(\d+)$/);
-  if (!match) {
-    return undefined;
-  }
-
-  return Number(match[1]);
+function lastAccessibleIndex() {
+  if (allSlidesUnlocked()) return slides.length - 1;
+  const index = slides.indexOf(numberedSlides[readMaxUnlockedSlide()]);
+  if (index === finishIndex - 1 && document.querySelector(".course-finish").classList.contains("is-earned")) return finishIndex;
+  return index;
 }
 
 function initialActiveIndex() {
-  const requestedIndex = slideIndexFromHash();
-
-  if (requestedIndex === undefined) {
-    return 0;
-  }
-
-  const maxUnlocked = readMaxUnlockedSlide();
-  return Math.max(0, Math.min(requestedIndex, maxUnlocked, slides.length - 1));
+  const match = window.location.hash.match(/^#slide-(\d+)$/);
+  const number = Math.min(Number(match?.[1] ?? 0), numberedSlides.length - 1);
+  const requested = window.location.hash === "#congrats" ? finishIndex : slides.indexOf(numberedSlides[number]);
+  return Math.min(requested, lastAccessibleIndex());
 }
 
 function updateSlideHash() {
-  const nextHash = `#slide-${activeIndex}`;
+  const nextHash = activeIndex === finishIndex ? "#congrats" : `#slide-${numberedSlides.indexOf(slides[activeIndex])}`;
 
   if (window.location.hash === nextHash) {
     return;
@@ -137,7 +144,7 @@ function launchNextConfetti() {
 }
 
 function activeSlideBlocksNext() {
-  return Boolean(activeExercise()?.matches(":not(.is-resolved)"));
+  return !allSlidesUnlocked() && Boolean(activeExercise()?.matches(":not(.is-resolved)"));
 }
 
 function activeExercise() {
@@ -146,6 +153,7 @@ function activeExercise() {
 }
 
 function activeExerciseNeedsOpening() {
+  if (allSlidesUnlocked()) return false;
   const exercise = activeExercise();
   return Boolean(exercise?.matches(":not(.is-canvas-open):not(.is-resolved)"));
 }
@@ -156,15 +164,18 @@ function activeSlideIsFinal() {
 
 function sizeImagesToSlide() {
   const activeSlide = slides[activeIndex];
-  const images = Array.from(activeSlide.querySelectorAll("img"));
-
-  if (images.length === 0) {
-    return;
-  }
-
-  images.forEach((image) => {
+  const artwork = Array.from(activeSlide.querySelectorAll("img, .lesson-art, .book-pair"));
+  // Clear preview sizes even while the goal is hidden. The editor and
+  // its goal overlay will both fill the same remaining grid row.
+  artwork.forEach((image) => {
     image.style.removeProperty("max-height");
+    image.style.removeProperty("--lesson-asset-max-height");
   });
+  const canvasShell = activeExercise()?.querySelector(".zx-canvas-embed-shell");
+  if (canvasShell && !canvasShell.hidden) return;
+  const images = artwork.filter(image => !image.closest("[hidden]"));
+  if (!images.length) return;
+  const rows = [...new Set(images.map(image => image.closest(".fusion-art-row") || image))];
 
   const deckStyle = getComputedStyle(deck);
   const slideStyle = getComputedStyle(activeSlide);
@@ -194,15 +205,17 @@ function sizeImagesToSlide() {
 
       nonImageHeight += figureExtras + (caption ? caption.offsetHeight : 0);
     } else {
-      nonImageHeight += child.offsetHeight + verticalMargins;
+      const nestedArtHeight = rows.filter(row => child === row || child.contains(row)).reduce((sum, row) => sum + row.offsetHeight, 0);
+      nonImageHeight += child.offsetHeight + verticalMargins - nestedArtHeight;
     }
   });
 
-  const remainingHeight = usableHeight - nonImageHeight - images.length * 10;
-  const maxImageHeight = Math.max(90, Math.floor(remainingHeight / images.length));
+  const remainingHeight = usableHeight - nonImageHeight - rows.length * 10;
+  const maxImageHeight = Math.max(90, Math.floor(remainingHeight / rows.length));
 
   images.forEach((image) => {
     image.style.maxHeight = `${maxImageHeight}px`;
+    image.style.setProperty("--lesson-asset-max-height", `${maxImageHeight}px`);
   });
 }
 
@@ -211,7 +224,7 @@ function renderSlide(options = {}) {
     slide.classList.toggle("is-active", index === activeIndex);
   });
 
-  writeMaxUnlockedSlide(activeIndex);
+  if (!options.syncProgress) writeMaxUnlockedSlide(activeIndex);
   updateSlideHash();
 
   const wasNextDisabled = nextButton.disabled;
@@ -221,6 +234,7 @@ function renderSlide(options = {}) {
 
   backButton.hidden = activeIndex === 0;
   backButton.disabled = activeIndex === 0;
+  nextButton.hidden = activeIndex === finishIndex;
   nextButton.disabled = nextDisabled;
   nextButton.textContent = nextOpensExercise ? "OK" : nextFinishesDeck ? "Done!" : "Next";
   nextButton.classList.toggle("is-exercise-open-action", nextOpensExercise);
@@ -242,9 +256,9 @@ backButton.addEventListener("click", () => {
   renderSlide();
 });
 
-nextButton.addEventListener("click", () => {
+function advance() {
   if (nextButton.classList.contains("is-deck-done-action")) {
-    window.location.href = "index.html";
+    window.location.href = document.querySelector(".deck-controls a").href;
     return;
   }
 
@@ -257,12 +271,31 @@ nextButton.addEventListener("click", () => {
 
   activeIndex = Math.min(slides.length - 1, activeIndex + 1);
   renderSlide();
-});
+  if (activeIndex === finishIndex) moreButton.focus({ preventScroll: true });
+  if (activeIndex === finishIndex + 1) nextButton.focus({ preventScroll: true });
+}
+
+nextButton.addEventListener("click", advance);
+moreButton.addEventListener("click", advance);
 
 window.addEventListener("resize", sizeImagesToSlide);
 window.addEventListener("load", sizeImagesToSlide);
-window.addEventListener("zx-exercise-resolved", () => {
-  renderSlide({ celebrateUnlock: true });
+window.addEventListener("zx-exercise-opened", () => {
+  slides[activeIndex].scrollTop = 0;
+  sizeImagesToSlide();
+  window.requestAnimationFrame(() => { slides[activeIndex].scrollTop = 0; sizeImagesToSlide(); });
+});
+window.addEventListener("zx-exercise-resolved", (event) => {
+  const id = event.detail?.lessonId;
+  const justCompleted = id && id === activeExercise()?.dataset.lessonId && !celebratedExercises.has(id);
+  if (justCompleted) celebratedExercises.add(id);
+  renderSlide({ celebrateUnlock: justCompleted });
+  if (justCompleted && allSlidesUnlocked()) launchNextConfetti();
+});
+window.addEventListener("zx-progress-changed", () => {
+  if (!allSlidesUnlocked() && readMaxUnlockedSlide() === 0) celebratedExercises.clear();
+  activeIndex = Math.min(activeIndex, lastAccessibleIndex());
+  renderSlide({ syncProgress: true });
 });
 
 renderSlide();

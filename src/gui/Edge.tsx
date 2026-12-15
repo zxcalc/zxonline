@@ -1,7 +1,8 @@
-import { useMemo, useContext } from "preact/hooks";
+import { useContext } from "preact/hooks";
 import { Coord, EdgeData, NodeData } from "../lib/Data";
 import SceneCoords from "../lib/SceneCoords";
-import { clipEndpoints, catmullRomToBezier } from "../lib/curve";
+import { Through, WireCurve, wireCurve } from "../lib/WireShape";
+import { INK } from "../lib/ZXStyles";
 import ConfigContext from "./ConfigContext";
 
 interface EdgeProps {
@@ -10,14 +11,25 @@ interface EdgeProps {
   targetData: NodeData;
   selected?: boolean;
   highlighted?: boolean;
+  dots?: boolean;
+  // During a pull this point is under the pointer and has not been pinned yet.
+  loosePoint?: number;
+  curveOverride?: WireCurve;
+  draggable?: boolean;
+  // which way the wire bows when it shares both ends with other wires (see wireLanes)
+  lane?: number;
+  // the boxes that sit on wires, and the direction of the wire through each (see wireTangents)
+  tangents?: Map<number, Through>;
+  opacity?: number;
+  // set (0 to 1) while a new wire is running out from one end to the other
+  grow?: number;
+  // set (0 to 1) while the wire is being cut: its two halves drop away
+  fall?: number;
   onPointerDown?: () => void;
   onMouseOver?: () => void;
   onMouseOut?: () => void;
-  onEdgePointPointerDown?: (pointIndex: number) => void;
   sceneCoords: SceneCoords;
 }
-
-const WIRE_COLOR = "black";
 
 const Edge = ({
   data,
@@ -25,108 +37,103 @@ const Edge = ({
   targetData,
   selected,
   highlighted,
+  dots,
+  loosePoint,
+  curveOverride,
+  draggable,
+  lane,
+  tangents,
+  opacity,
+  grow,
+  fall,
   onPointerDown,
   onMouseOver,
   onMouseOut,
-  onEdgePointPointerDown,
   sceneCoords,
 }: EdgeProps) => {
   const config = useContext(ConfigContext);
+  const strokeWidth = sceneCoords.scale * 0.052;
 
-  // Endpoints clipped to each node's drawn boundary. The wire heads toward its
-  // first routing point (or the target centre if none) leaving the source, and
-  // arrives from its last routing point (or source centre) at the target, so
-  // the clip direction follows the actual curve.
-  const firstToward = data.points.length > 0 ? data.points[0] : targetData.coord;
-  const lastToward =
-    data.points.length > 0 ? data.points[data.points.length - 1] : sourceData.coord;
-  const [c1Coord, c2Coord] = useMemo(
-    () => clipEndpoints(sourceData, targetData, firstToward, lastToward),
-    [sourceData, targetData, firstToward, lastToward]
+  // The shape is worked out in one place (WireShape.ts) so that drawing and
+  // cutting agree: a Catmull-Rom curve through the routing points, clipped at
+  // the nodes, or an easy curve when the wire has no routing points.
+  const curve = (curveOverride ?? wireCurve(data, sourceData, targetData, lane ?? 0, tangents)).map(c =>
+    sceneCoords.coordToScreen(c)
   );
+  let d = `M${curve[0].x},${curve[0].y}`;
+  for (let i = 1; i + 2 < curve.length; i += 3) {
+    d += ` C${curve[i].x},${curve[i].y} ${curve[i + 1].x},${curve[i + 1].y} ${curve[i + 2].x},${curve[i + 2].y}`;
+  }
 
-  const strokeWidth = sceneCoords.scale * 0.035;
-
-  // Screen-space sequence: clipped source, routing points, clipped target.
-  const c1 = sceneCoords.coordToScreen(c1Coord);
-  const c2 = sceneCoords.coordToScreen(c2Coord);
-  const mid = data.points.map(p => sceneCoords.coordToScreen(p));
-  const pts = [c1, ...mid, c2];
-
-  // Phantom endpoints for Catmull-Rom: reflect the first/last real neighbour
-  // across the endpoint so the curve's entry/exit tangent points along the
-  // wire. With no routing points this makes the curve a straight line.
-  const reflect = (a: Coord, b: Coord): Coord =>
-    new Coord(2 * a.x - b.x, 2 * a.y - b.y);
-  const phantomStart = reflect(pts[0], pts[1]);
-  const phantomEnd = reflect(pts[pts.length - 1], pts[pts.length - 2]);
-  const allPoints = [phantomStart, ...pts, phantomEnd];
-
-  // One cubic Bézier segment per span between real points.
-  let d = `M${pts[0].x},${pts[0].y}`;
-  for (let i = 1; i < allPoints.length - 2; i++) {
-    const p0 = allPoints[i - 1];
-    const p1 = allPoints[i];
-    const p2 = allPoints[i + 1];
-    const p3 = allPoints[i + 2];
-    const [bcp1, bcp2] = catmullRomToBezier(p0, p1, p2, p3);
-    d += ` C${bcp1.x},${bcp1.y} ${bcp2.x},${bcp2.y} ${p2.x},${p2.y}`;
+  if (fall !== undefined) {
+    // Cut in the middle: each half stays hinged at its own spider, swings down and fades.
+    const e = fall * fall;
+    const start = curve[0];
+    const end = curve[curve.length - 1];
+    const swing = (anchor: Coord, other: Coord) => (other.x >= anchor.x ? 1 : -1) * 34 * e;
+    const half = (anchor: Coord, other: Coord, dash: string) => (
+      <path
+        d={d}
+        pathLength={1}
+        stroke={INK}
+        stroke-width={strokeWidth}
+        stroke-linecap="round"
+        stroke-dasharray={dash}
+        fill="none"
+        opacity={1 - fall}
+        transform={`rotate(${swing(anchor, other)} ${anchor.x} ${anchor.y})`}
+      />
+    );
+    return (
+      <g style={{ pointerEvents: "none" }}>
+        {half(start, end, "0.47 1")}
+        {half(end, start, "0 0.53 0.47 1")}
+      </g>
+    );
   }
 
   return (
-    <g onMouseOver={onMouseOver} onMouseOut={onMouseOut}>
-      <g onPointerDown={onPointerDown}>
-        {/* highlight halo (selection drives this via the highlighted prop) */}
+    <g onMouseOver={onMouseOver} onMouseOut={onMouseOut} opacity={opacity ?? 1}>
+      <g onPointerDown={onPointerDown} style={{ cursor: draggable ? "grab" : undefined }}>
+        {/* highlight halo (selection drives this via the highlighted prop); also widens the area that can be grabbed */}
         <path
+          class="zx-wire-halo"
           d={d}
-          stroke="rgb(150, 200, 255)"
-          stroke-width={strokeWidth * 5}
+          stroke={INK}
+          stroke-width={Math.max(strokeWidth * 8, 18)}
+          stroke-linecap="round"
           fill="none"
+          opacity={selected ? 0.14 : highlighted ? 0.07 : 0}
           style={{
-            opacity: highlighted ? 0.4 : 0,
             transition: config.getConfigBool("enableAnimations")
               ? "opacity 0.2s ease-out"
               : "none",
           }}
         />
         {/* the wire */}
-        <path d={d} stroke={WIRE_COLOR} stroke-width={strokeWidth} fill="none" />
+        {grow === undefined ? (
+          <path d={d} stroke={INK} stroke-width={strokeWidth} stroke-linecap="round" fill="none" />
+        ) : (
+          <path
+            d={d}
+            pathLength={1}
+            stroke-dasharray={`${grow} 1`}
+            stroke={INK}
+            stroke-width={strokeWidth}
+            stroke-linecap="round"
+            fill="none"
+            opacity={grow <= 0 ? 0 : 1}
+          />
+        )}
       </g>
 
-      {/* routing-point handles (X marks) when selected or highlighted */}
-      {(selected || highlighted) && (
-        <g>
+      {dots && (
+        <g class="zx-wire-dots" style={{ pointerEvents: "none" }}>
           {data.points.map((p, i) => {
+            if (loosePoint === i) return null;
             const screenP = sceneCoords.coordToScreen(p);
-            const r = 0.07 * sceneCoords.scale;
-            const clickBox = 3;
             return (
-              <g key={i} onPointerDown={() => onEdgePointPointerDown?.(i)}>
-                <rect
-                  x={screenP.x - r * clickBox}
-                  y={screenP.y - r * clickBox}
-                  width={r * 2 * clickBox}
-                  height={r * 2 * clickBox}
-                  fill="transparent"
-                  stroke="none"
-                />
-                <line
-                  x1={screenP.x - r}
-                  y1={screenP.y - r}
-                  x2={screenP.x + r}
-                  y2={screenP.y + r}
-                  stroke="blue"
-                  stroke-width={2}
-                />
-                <line
-                  x1={screenP.x + r}
-                  y1={screenP.y - r}
-                  x2={screenP.x - r}
-                  y2={screenP.y + r}
-                  stroke="blue"
-                  stroke-width={2}
-                />
-              </g>
+              <circle key={i} cx={screenP.x} cy={screenP.y} r={4.5} fill={INK} stroke="#fff" stroke-width={1.3} />
             );
           })}
         </g>

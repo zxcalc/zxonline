@@ -1,0 +1,53 @@
+.course-finish {
+  width: min(100%, 580px);
+  aspect-ratio: 560 / 232;
+  margin: 0 auto 24px;
+  scroll-margin-block: 20vh;
+  color: var(--zx-accent-dark);
+  font: 700 44px/1 "Quicksand", "Open Sans", sans-serif;
+}
+.course-finish svg { display: block; width: 100%; }
+.course-finish:not(.is-earned) { filter: grayscale(1); opacity: .38; }
+
+.lesson-diagram { display:block; width:100%; max-width:720px; max-height:380px; margin:0 auto; overflow:visible; }
+.lesson-art { width:100%; min-width:0; }
+.lesson-art .lesson-rule { display:block; width:100%; margin:0; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; color:inherit; line-height:0; }
+.lesson-rule .lesson-diagram { max-height:var(--lesson-asset-max-height,min(48vh,360px)); }
+.lesson-art-pair { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:20px; }
+.lesson-art-pair > span { font:28px/1 "Quicksand","Open Sans",sans-serif; -webkit-text-fill-color:currentColor; }
+.lesson-art[data-intro-circuit] .lesson-diagram { max-width:none; max-height:var(--lesson-asset-max-height,380px); }
+/* The halves of the drawing are centred at x=280 and 920 out of 1200. */
+.intro-caption {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  column-gap:6.6667%;
+  justify-items:center;
+  text-wrap:balance;
+}
+.intro-caption-left { grid-column:1; }
+.intro-caption-right { grid-column:2; }
+.intro-caption-centered { grid-column:1 / -1; }
+@media(max-width:600px) {
+  .lesson-rule .lesson-diagram { max-height:min(var(--lesson-asset-max-height,280px),280px); }
+  .lesson-art-pair { gap:8px; }
+  .lesson-art-pair > span { font-size:22px; }
+}
+
+.fusion-art-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; align-items:center; }
+.fusion-art-row figure { min-width:0; margin:0; }
+@media(max-width:600px) { .fusion-art-row { gap:8px; } }
+/* The still comparison has three drawings. Leave enough room to read
+   the turn wedges in the first two, even on a phone. */
+@media(prefers-reduced-motion:reduce) {
+  .fusion-art-row { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+}
+@media(prefers-reduced-motion:reduce) and (max-width:600px) {
+  .fusion-art-row { grid-template-columns:minmax(0,1fr); gap:4px; }
+  .fusion-art-row figure:last-child { width:46%; justify-self:center; }
+  .fusion-art-row .lesson-rule .lesson-diagram { max-height:calc(var(--lesson-asset-max-height,220px) / 2 - 3px); }
+}
+
+@media(max-width:640px), (max-height:580px) {
+  .wire-lesson h2, .wire-lesson p { margin-bottom:5px; }
+  .wire-lesson figure { margin-top:6px; }
+}

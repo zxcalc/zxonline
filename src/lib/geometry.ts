@@ -1,5 +1,10 @@
 import { Coord } from "./Data";
 
+// A node of size 1 has radius .2 in graph coordinates. Rendering, drops
+// and the test for a crossing hidden under a spider use the same scale.
+export const SPIDER_SIZE = 1.55;
+export const SPIDER_DIAMETER = .4 * SPIDER_SIZE;
+
 // Shortest distance from point p to the line segment a–b.
 export function distToSegment(p: Coord, a: Coord, b: Coord): number {
   const dx = b.x - a.x;

@@ -1,6 +1,4 @@
-@import url(https://fonts.googleapis.com/css?family=Quicksand:400,700,400italic,700italic);
-@import url(https://fonts.googleapis.com/css?family=Open+Sans:400italic,700italic,400,700);
-
+@import url("assets/fonts/fonts.css");
 :root {
   --zx-page-bg: linear-gradient(0deg, rgba(255, 255, 255, 1) 75%, rgb(224, 255, 227) 100%);
   --zx-text: #222;
@@ -41,6 +39,7 @@ body {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
+  height: 100dvh;
   min-height: 0;
   max-width: 1120px;
   margin: 0 auto;
@@ -89,6 +88,25 @@ h2 {
   grid-auto-rows: max-content;
 }
 
+.finish-slide.is-active {
+  container-type: size;
+  place-content: center;
+  grid-template-columns: 100%;
+  justify-items: center;
+  gap: clamp(16px, 3vh, 28px);
+}
+
+.finish-slide .course-finish {
+  margin: 0;
+  width: min(100%, 660px);
+  width: min(100%, 660px, max(200px, (100cqh - 76px) * 560 / 232));
+}
+
+#more-exercises-button {
+  padding: 10px 22px;
+  font-size: 18px;
+}
+
 .slide p {
   max-width: 900px;
 }
@@ -106,36 +124,11 @@ figure {
   min-height: 0;
 }
 
-figcaption {
+figcaption, .gesture-caption {
   margin-top: 10px;
   color: var(--zx-muted);
   font-size: 15px;
   text-align: center;
-}
-
-.intro-caption {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 40px;
-  justify-items: center;
-}
-
-.intro-caption-left,
-.intro-caption-right,
-.intro-caption-centered {
-  display: block;
-}
-
-.intro-caption-left {
-  grid-column: 1;
-}
-
-.intro-caption-right {
-  grid-column: 2;
-}
-
-.intro-caption-centered {
-  grid-column: 1 / -1;
 }
 
 a {
@@ -182,6 +175,7 @@ img {
   grid-row: 2;
   margin-top: 0;
 }
+.zx-goal-canvas .lesson-diagram { max-height: var(--lesson-asset-max-height, 380px); }
 
 .zx-goal-label[hidden],
 .zx-goal-canvas[hidden],
@@ -191,7 +185,50 @@ img {
 
 .zx-goal-canvas img {
   width: 100%;
-  max-height: none !important;
+}
+
+/* Give the question its own space. The board and goal fill the same
+   remaining row in a single layout, including when the window resizes. */
+.slide.exercise:has(.is-canvas-open) {
+  grid-template-rows: auto auto minmax(226px, 1fr);
+}
+.zx-exercise-stage.is-canvas-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 0 minmax(0, 1fr);
+}
+.is-canvas-open .zx-goal-panel { display: contents; }
+.is-canvas-open .zx-canvas-embed-shell,
+.is-canvas-open .zx-goal-canvas {
+  grid-area: 2 / 1 / 3 / -1;
+  margin-top: 18px;
+}
+.is-canvas-open .zx-goal-canvas {
+  z-index: 1;
+  align-self: stretch;
+  container: goal / size;
+  overflow: hidden;
+  border-radius: 8px;
+  background: white;
+}
+.is-canvas-open .zx-goal-canvas :is(.lesson-art, .lesson-art-pair, .book-pair, [data-book-diagram], svg, img) {
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+}
+.is-canvas-open .lesson-art-pair { grid-template-rows: minmax(0, 1fr); }
+@container goal (max-width: 510px) and (max-aspect-ratio: 3/2) {
+  .is-canvas-open :is(.lesson-art-pair, .book-pair) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 4px;
+  }
+  .is-canvas-open :is(.lesson-art-pair, .book-pair) > span {
+    justify-self: center;
+    transform: rotate(90deg);
+    line-height: 1;
+  }
 }
 
 [data-zx-exercise]:not(.is-canvas-open) .zx-open-canvas {
@@ -211,8 +248,7 @@ img {
 .zx-canvas-embed-shell {
   position: relative;
   width: 100%;
-  height: min(62vh, 560px);
-  min-height: 360px;
+  min-height: 220px;
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--zx-rule);
@@ -293,7 +329,8 @@ button:focus-visible {
   box-shadow: 0 0 0 3px rgba(15, 136, 110, 0.18);
 }
 
-#next-button:not(:disabled) {
+#next-button:not(:disabled),
+#more-exercises-button {
   box-shadow: 0 8px 20px rgba(15, 136, 110, 0.18);
 }
 
@@ -349,17 +386,96 @@ button:focus-visible {
     max-height: var(--slide-image-max-height, 48vh);
   }
 
-  .zx-canvas-embed-shell {
-    height: 54vh;
-    min-height: 320px;
-  }
-
   .deck-controls {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 8px;
   }
 
-  .deck-controls a {
-    grid-column: 1 / -1;
-    order: 3;
+  .deck-controls a { font-size: 14px; }
+}
+
+/* Keep the drawing large enough to work on with a finger. */
+@media (max-height: 760px), (max-width: 760px) {
+  .slide:has([data-intro-circuit]) figure { margin-top: 6px; }
+  .intro-closing { margin: 12px 0 0; }
+}
+
+/* While solving, share one row between the title and navigation and
+   another between the Exercise heading and See Goal. */
+@media screen {
+  .deck:has(.is-active .is-canvas-open) {
+    padding-block: 10px;
   }
+  .deck:has(.is-active .is-canvas-open) .deck-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding-bottom: 8px;
+  }
+  .deck:has(.is-active .is-canvas-open) h1 { font-size: 22px; margin: 0; }
+  .deck:has(.is-active .is-canvas-open) .site-nav { margin: 0; gap: 12px; }
+  .deck:has(.is-active .is-canvas-open) .deck-controls { padding-top: 8px; }
+  .slide.exercise:has(.is-canvas-open) {
+    position: relative;
+    padding: 8px 0;
+  }
+  .slide.exercise:has(.is-canvas-open) h2 {
+    padding-right: 116px;
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  .slide.exercise:has(.is-canvas-open) :is(h2, p) { margin-bottom: 6px; }
+  [data-zx-exercise].is-canvas-open .zx-open-canvas {
+    position: absolute;
+    grid-area: auto;
+    top: 8px;
+    right: 0;
+    width: max-content;
+    white-space: nowrap;
+  }
+  .is-canvas-open .zx-goal-label { display: none; }
+  .is-canvas-open :is(.zx-canvas-embed-shell, .zx-goal-canvas) { margin-top: 6px; }
+}
+
+@media (min-width: 600px) {
+  .deck:has(.is-active .is-canvas-open) {
+    --room: clamp(0px, min(5vw - 30px, 4dvh - 22px), 8px);
+    padding-block: calc(10px + var(--room));
+  }
+  .deck:has(.is-active .is-canvas-open) .deck-header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    padding-bottom: calc(8px + .75 * var(--room));
+  }
+  .deck:has(.is-active .is-canvas-open) h1 { font-size: calc(22px + var(--room)); }
+  .deck:has(.is-active .is-canvas-open) .site-nav { gap: calc(12px + 1.25 * var(--room)); }
+  .deck:has(.is-active .is-canvas-open) .deck-controls { padding-top: calc(8px + .75 * var(--room)); }
+  .slide.exercise:has(.is-canvas-open) {
+    padding-block: calc(8px + var(--room));
+  }
+  .slide.exercise:has(.is-canvas-open) :is(h2,p) { margin-bottom: calc(6px + .5 * var(--room)); }
+  [data-zx-exercise].is-canvas-open .zx-open-canvas { top: calc(8px + var(--room)); }
+}
+
+/* Leave room to see the wires and turn wedges on short screens. */
+@media (max-height: 480px) and (min-width: 560px) {
+  .deck { padding-block: 8px; }
+  .deck-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 6px; }
+  .deck-header .site-nav { margin: 0; }
+  .deck-header h1 { margin: 0; font-size: 22px; }
+  .slide { padding-block: 8px; }
+  .slide h2 { font-size: 21px; margin-bottom: 5px; }
+  .slide p { font-size: 15px; margin-bottom: 5px; }
+  .slide figure { margin-top: 5px; }
+  .slide figcaption, .gesture-caption { font-size: 14px; margin-top: 5px; }
+  .deck-controls { padding-top: 6px; }
+  .intro-closing { margin-top: 6px; }
+}
+@media (max-width: 350px) and (max-height: 600px) {
+  .slide:has([data-intro-circuit]) { padding-block: 10px; }
+  .slide:has([data-intro-circuit]) :is(h2, p) { margin-bottom: 6px; }
+  .intro-caption { font-size: 13px; }
 }

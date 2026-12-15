@@ -1,171 +1,147 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { NodeData, ZXNodeType } from "../lib/Data";
-import SceneCoords from "../lib/SceneCoords";
-import { SVGAttributes } from "preact";
-import { useContext , useState , useEffect } from "preact/hooks";
-import Node from "./Node";
-import ConfigContext from "./ConfigContext";
+import type { Stamp } from "../lib/Playground";
+import { parseTurns, turnsLabel } from "../lib/Turns";
+import { ZXNodeStyles } from "../lib/ZXStyles";
+import { blobPath, phaseInk, phaseName, phasePath } from "../../website/spider-ink.js";
+
+export type PaletteHandler = (item: Stamp, action: "preview" | "drop" | "cancel" | "keyboard",
+  x: number, y: number, touch: boolean) => boolean;
 
 interface StylePanelProps {
-  currentNodeType: ZXNodeType | undefined;
-  currentPhase: [number, number] | undefined;
-  currentPhaseLabel: string;
-  onNodeTypeChanged: (type: ZXNodeType) => void;
-  onPhaseChanged: (phase: number | undefined) => void;
-  onPhaseLabelChanged: (label: string) => void;
+  spider?: NodeData;
+  disabled: boolean;
+  onPhaseChanged: (phase: [number, number]) => void;
+  onDrag: { current?: PaletteHandler };
 }
 
-const StylePanel = ({
-  currentNodeType,
-  currentPhase,
-  currentPhaseLabel,
-  onNodeTypeChanged: setNodeType,
-  onPhaseChanged: setPhase,
-  onPhaseLabelChanged: setPhaseLabelChanged,
-}: StylePanelProps) => {
-  const config = useContext(ConfigContext);
-  const sceneCoords = new SceneCoords()
-    .setZoom(0)
-    .setLeft(0.35)
-    .setRight(0.35)
-    .setUp(0.25)
-    .setDown(0.25);
+const pieces = [
+  { type: ZXNodeType.Z, label: "Green spider" },
+  { type: ZXNodeType.X, label: "Red spider" },
+  { type: ZXNodeType.Hadamard, label: "Hadamard" },
+] as const;
 
-  const labelProps: SVGAttributes<SVGTextElement> = {
-    x: 22,
-    y: 38,
-    "text-anchor": "middle",
-    "alignment-baseline": "middle",
-    "font-size": "10px",
-    "font-style": "italic",
+function token(item: Stamp) {
+  const type = "type" in item ? item.type : undefined;
+  const phase = "phase" in item ? item.phase[0] / (2*item.phase[1]) : 0;
+  const fill = type ? ZXNodeStyles[type].fill : "#44544e";
+  return <svg width="36" height="36" viewBox="-18 -18 36 36" aria-hidden="true">
+    {type === ZXNodeType.Hadamard ? <rect x="-10" y="-10" width="20" height="20" rx="2" fill={fill}/> :
+      <path d={blobPath(type ? 15 : 13.5)} fill={fill} />}
+    {phase !== 0 && <path d={phasePath(13.5,phase)} fill={phaseInk}/>}
+  </svg>;
+}
+
+const StylePanel = ({ spider, disabled, onPhaseChanged, onDrag }: StylePanelProps) => {
+  const phase = spider ? turnsLabel(spider.phase) : "";
+  const [draft, setDraft] = useState(phase || "1/7");
+  const input = useRef<HTMLInputElement>(null);
+  const edited = useRef(false);
+  const keepCustom = useRef(false);
+  const [ghost, setGhost] = useState<{ item: Stamp; x: number; y: number }>();
+  const pressed = useRef<{ item: Stamp; x: number; y: number; id: number; moved: boolean }>();
+  const value = parseTurns(draft);
+  // Keep the custom amount available for another drop. A fresh selection
+  // or an edit of the selected spider shows its exact total again.
+  useLayoutEffect(() => {
+    if (spider && !keepCustom.current) setDraft(phase);
+  }, [phase, spider?.id]);
+  useLayoutEffect(() => { keepCustom.current = false; });
+
+  const cancel = () => {
+    if (pressed.current) onDrag.current?.(pressed.current.item,"cancel",0,0,false);
+    pressed.current = undefined;
+    setGhost(undefined);
   };
-
-  // Node type options — drives the node selector previews.
-  const nodeTypes = [
-    { type: ZXNodeType.Z, label: "Z" },
-    { type: ZXNodeType.X, label: "X" },
-    { type: ZXNodeType.Boundary, label: "B" },
-    { type: ZXNodeType.Hadamard, label: "H" },
-  ];
-
-  // Phase only applies to spiders (Z / X).
-  const phaseEnabled =
-    currentNodeType === ZXNodeType.Z || currentNodeType === ZXNodeType.X;
-
-  const phaseInvalid =
-    currentPhaseLabel !== "" && isNaN(parseFloat(currentPhaseLabel));
-
-  // Local editing buffer for the phase field. 
-  const [phaseDraft, setPhaseDraft] = useState<string>("");
-
-  // Re-sync the draft when the selected node's phase changes (e.g. a
-  // different node is selected, or fusion rewrites the phase).
   useEffect(() => {
-    setPhaseDraft(currentPhaseLabel.replace("°", ""));
-  }, [currentPhaseLabel]);
-
-  const commitPhase = () => {
-    setPhaseLabelChanged(phaseDraft);
-    document.getElementById("graph-editor")?.focus();
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") cancel(); };
+    window.addEventListener("keydown",escape);
+    window.addEventListener("blur",cancel);
+    return () => { window.removeEventListener("keydown",escape); window.removeEventListener("blur",cancel); };
+  }, []);
+  const swatch = (item: Stamp, label: string, custom = false) => {
+    const active = "phase" in item && spider && !custom && spider.turns === item.phase[0]/(2*item.phase[1]);
+    return (
+      <button type="button" key={label} class={custom ? "zx-custom-turn" : undefined}
+        title={"phase" in item ? label + " · Drag to add, tap to set" : label}
+        aria-label={label} aria-pressed={active} disabled={disabled || (custom && !value)}
+        onPointerDown={event => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          pressed.current = {item,id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
+          // Finish typing before the drag. A later drop may focus the board
+          // and select a different spider. Only the drop should change it.
+          input.current?.blur();
+        }}
+        onPointerMove={event => {
+          const p = pressed.current;
+          if (!p || p.id !== event.pointerId) return;
+          const {clientX:x,clientY:y} = event;
+          if (!p.moved && Math.hypot(x-p.x,y-p.y) < 4) return;
+          p.moved = true;
+          const onPaper = onDrag.current?.(p.item,"preview",x,y,event.pointerType === "touch");
+          setGhost(onPaper ? undefined : {item:p.item,x,y});
+        }}
+        onPointerUp={event => {
+          const p = pressed.current;
+          if (!p || p.id !== event.pointerId) return;
+          pressed.current = undefined;
+          setGhost(undefined);
+          if (p.moved) {
+            const placed = onDrag.current?.(p.item,"drop",event.clientX,event.clientY,event.pointerType === "touch");
+            keepCustom.current = custom && !!placed;
+          } else if ("phase" in p.item && spider) onPhaseChanged(p.item.phase);
+        }}
+        onPointerCancel={cancel} onLostPointerCapture={cancel}
+        onClick={event => {
+          // Keyboard activation offers the same pieces without a pointer drag.
+          if (event.detail !== 0) return;
+          if ("phase" in item) onPhaseChanged(item.phase);
+          else onDrag.current?.(item,"keyboard",0,0,false);
+        }}>
+        {token(item)}
+      </button>
+    );
   };
 
   return (
-    <div
-      style={{
-        padding: "10px",
-        height: "100%",
-        overflow: "hidden",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      {/* Phase input */}
-      <div
-        style={{
-          marginBottom: "10px",
-          marginTop: "2px",
-        }}
-      >
-        <div style={{ fontSize: "11px", color: "#888", marginBottom: "4px" }}>
-          Phase (degrees)
-        </div>
-        <input
-          id="phase-field"
-          type="text"
-          inputMode="numeric"
-          value={phaseEnabled ? phaseDraft : ""}
-          onInput={e => {
-            const raw = (e.target as HTMLInputElement).value;
-            // Allow only an optional leading minus and digits/decimal point.
-            // Reject anything else so the draft can never hold non-numeric text.
-            if (/^-?\d*\.?\d*$/.test(raw)) {
-              setPhaseDraft(raw);
-            } else {
-              // Reject the keystroke: force the field back to the last valid draft.
-              (e.target as HTMLInputElement).value = phaseDraft;
-            }
-          }}
+    <aside class="zx-palette" aria-label="Drag pieces onto the board and add turns to spiders">
+      <div class="zx-pieces" role="group" aria-label="Drag onto the board">
+        {pieces.map(({type,label})=>swatch({type},label))}
+      </div>
+      <div class="zx-turns" role="group" aria-label="Drag to add a turn, or tap to set the selected spider’s turn">
+        {Array.from({length:8},(_,i)=>swatch({phase:[i,4]},phaseName(i/8)))}
+      </div>
+      <div class="zx-custom">
+        <label for="phase-field">Turns</label>
+        {swatch({phase:value ?? [0,1]},"Custom turn",true)}
+        <input ref={input} id="phase-field" type="text" value={draft} disabled={disabled} placeholder="0"
+          title="Drag to add this turn, or press Enter to set the selected spider’s turn" aria-invalid={!value}
+          onFocus={e => e.currentTarget.select()}
+          onInput={e => { edited.current = true; setDraft(e.currentTarget.value); }}
           onKeyDown={e => {
-            if (e.key === "Enter") {
-              commitPhase();
-            }
+            if (e.key === "Escape") {
+              e.currentTarget.value = phase;
+              setDraft(phase);
+              edited.current = false;
+            } else if (e.key === "Enter" && value) {
+              edited.current = true;
+            } else return;
+            e.preventDefault();
+            if (spider) document.getElementById("graph-editor")?.focus();
+            else e.currentTarget.blur();
           }}
-          onBlur={commitPhase}
-          disabled={!phaseEnabled}
-          className={phaseInvalid ? "error" : ""}
-          style={{ width: "100%", boxSizing: "border-box" }}
-        />
+          onBlur={e => {
+            const next = parseTurns(e.currentTarget.value);
+            if (edited.current && next && spider && !pressed.current) onPhaseChanged(next);
+            edited.current = false;
+            if (!next) setDraft(phase);
+          }} />
+        {!value && <span role="alert">Use a fraction or decimal.</span>}
       </div>
-
-      {/* Node type selector */}
-      <div style={{ marginBottom: "10px" }}>
-        <div style={{ fontSize: "11px", color: "#888", marginBottom: "4px" }}>
-          Node type
-        </div>
-        <div style={{ display: "flex", flexWrap: "wrap" }}>
-          {nodeTypes.map(({ type, label }) => (
-            <a
-              key={type}
-              href="#"
-              draggable={false}
-              title={type}
-              onClick={e => {
-                e.preventDefault();
-                setNodeType(type);
-              }}
-              style={{ outline: "none" }}
-            >
-              <svg
-                width={sceneCoords.screenWidth}
-                height={sceneCoords.screenHeight + 12}
-                style={{ margin: "5px", borderWidth: 0 }}
-              >
-                <rect
-                  x={1}
-                  y={1}
-                  width={43}
-                  height={43}
-                  fill="rgba(150, 200, 255, 0.4)"
-                  stroke="rgba(150, 200, 255, 0.8)"
-                  stroke-width={1}
-                  style={{
-                    pointerEvents: "none",
-                    opacity: currentNodeType === type ? 1 : 0,
-                    transition: config.getConfigBool("enableAnimations")
-                      ? "opacity 0.15s ease-out"
-                      : "none",
-                  }}
-                />
-                <Node
-                  data={new NodeData().setType(type)}
-                  sceneCoords={sceneCoords}
-                />
-                <text {...labelProps}>{label}</text>
-              </svg>
-            </a>
-          ))}
-        </div>
-      </div>
-    </div>
+      {ghost && <div class="zx-stamp" aria-hidden="true" style={{left:ghost.x,top:ghost.y}}>{token(ghost.item)}</div>}
+    </aside>
   );
 };
 

@@ -1,5 +1,11 @@
 # ZX Online
 
+[Try ZX Online](https://zxsketch.com/ZXOnline/) · [Learn](https://zxsketch.com/ZXOnline/slides.html) · [Playground](https://zxsketch.com/ZXOnline/playground.html)
+
+The interactive course includes ten main exercises and five bonus exercises. See the [website notes](website/README.md) for the gestures, editor, local build and tests.
+
+## Original project description
+
 ZX Online is a web platform for [ZX calculus](https://zxcalculus.com/) and quantum education. This is currently a prototype project, which consists of a ZX diagram editor based on the one from [TikZiT](https://github.com/tikzit/vstikzit), simplified and specialised from general purpose vector graphs to ZX diagrams. The first things to do are to finish adapting the graph editor UI and start implementing some basic ZX rewrites (e.g. yanking wires and spider fusion).
 
 ## Modes

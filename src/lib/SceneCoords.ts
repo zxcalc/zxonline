@@ -12,12 +12,27 @@ class SceneCoords {
 
   constructor(coords?: SceneCoords) {
     if (coords) {
+      this._scale = coords.scale;
       this._zoom = coords._zoom;
       this._left = coords._left;
       this._right = coords._right;
       this._up = coords._up;
       this._down = coords._down;
     }
+  }
+
+  // For a fitted board the SVG is the size of the visible paper. Moving the
+  // origin and scaling the ink in the same render avoids a scroll correction
+  // on the next frame, and permits fractional zoom during a rewrite.
+  public static fitted(width: number, height: number, centre: Coord, scale: number): SceneCoords {
+    const coords = new SceneCoords();
+    coords._scale = scale;
+    coords._zoom = Math.log(scale / scaleFactor) / Math.log(1.25);
+    coords._left = width / (2 * scale) - centre.x;
+    coords._right = width / (2 * scale) + centre.x;
+    coords._up = height / (2 * scale) + centre.y;
+    coords._down = height / (2 * scale) - centre.y;
+    return coords;
   }
 
   public equals(other: SceneCoords): boolean {
